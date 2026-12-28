@@ -1,7 +1,7 @@
 // A chat API with streamed answers and citations, in plain Express.
 import { fileURLToPath } from "node:url";
 import express from "express";
-import { RaglineError } from "ragline";
+import { RaglineError } from "@faresmekni/ragline";
 import { rag } from "./rag.js";
 
 const app = express();

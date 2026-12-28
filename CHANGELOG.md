@@ -11,11 +11,11 @@ First public release.
 ### Added
 
 - `createRAG()` with `ingest()` and `query()`, including streaming answers with sources.
-- OpenAI embedder and chat model (`ragline/openai`), with retries, timeouts and
+- OpenAI embedder and chat model (`@faresmekni/ragline/openai`), with retries, timeouts and
   `Retry-After` support.
-- MongoDB Atlas Vector Search store (`ragline/mongodb`) that creates its collection and
+- MongoDB Atlas Vector Search store (`@faresmekni/ragline/mongodb`) that creates its collection and
   vector index automatically.
-- In-memory store (`ragline/memory`) for tests and prototypes.
+- In-memory store (`@faresmekni/ragline/memory`) for tests and prototypes.
 - File loader for `.txt`, `.md` (front matter, titles) and `.pdf` (page-level citations,
   via the optional `unpdf` peer dependency).
 - Ingesting raw text and arrays of records, e.g. rows from an existing collection.

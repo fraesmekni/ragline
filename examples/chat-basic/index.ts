@@ -4,9 +4,9 @@
  *   export OPENAI_API_KEY=sk-...
  *   npx tsx examples/chat-basic/index.ts
  */
-import { createRAG } from "ragline";
-import { openAI } from "ragline/openai";
-import { memoryStore } from "ragline/memory";
+import { createRAG } from "@faresmekni/ragline";
+import { openAI } from "@faresmekni/ragline/openai";
+import { memoryStore } from "@faresmekni/ragline/memory";
 
 async function main() {
   const rag = createRAG({

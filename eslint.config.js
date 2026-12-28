@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/", "coverage/", "node_modules/", "docs/"],
+    ignores: ["dist/", "coverage/", "node_modules/", "docs/", "docs-api/"],
   },
   js.configs.recommended,
   ...tseslint.configs.strict,

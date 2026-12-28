@@ -1,6 +1,7 @@
 # Ragline
 
 [![CI](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml/badge.svg)](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/ragline.svg)](https://www.npmjs.com/package/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. No Python, no framework, zero runtime dependencies.
@@ -245,7 +246,9 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.1 in progress: in-memory and MongoDB Atlas stores, text/Markdown/PDF loading, OpenAI providers, cost guards and an embedding cache. Next: the chat-with-MongoDB demo app. Later: rerankers, more providers, a hosted version. Contributions welcome.
+v0.1: OpenAI providers, MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, multi-tenancy, cost guards and an embedding cache. Next: more providers (Ollama, Anthropic), rerankers and hybrid search. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 
 ## Development
 

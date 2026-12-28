@@ -87,7 +87,8 @@
     "smoke": "node scripts/smoke.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build && pnpm smoke",
     "prepublishOnly": "pnpm check",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "docs:api": "typedoc"
   },
   "engines": {
     "node": ">=20"
@@ -115,6 +116,7 @@
     "mongodb": "7.10.1",
     "prettier": "3.10.3",
     "tsup": "8.5.1",
+    "typedoc": "^0.28.20",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
     "unpdf": "3.1.0",

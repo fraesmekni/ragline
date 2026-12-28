@@ -303,6 +303,21 @@ export function dbFromUri(uri: string): string | undefined {
   return match ? decodeURIComponent(match[1]) : undefined;
 }
 
+/** A next step for the connection errors people hit most often. */
+export function connectHint(err: unknown): string {
+  const message = String((err as Error)?.message ?? err);
+  if (/ENOTFOUND|querySrv/i.test(message)) {
+    return " (the cluster address was not found: copy the full connection string from Atlas > Connect > Drivers)";
+  }
+  if (/auth|bad auth|authentication/i.test(message)) {
+    return " (check the database user and password; special characters in the password must be URL-encoded)";
+  }
+  if (/timed out|Server selection|ETIMEDOUT|ECONNREFUSED/i.test(message)) {
+    return " (is your current IP address in the Atlas Network Access list?)";
+  }
+  return "";
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -330,7 +345,9 @@ export function mongoStore(opts: MongoStoreOptions): MongoVectorStore {
     connected ??= client.connect().catch((err: unknown) => {
       connected = undefined;
       // Driver errors do not include the password, but keep the URI out entirely.
-      throw new Error(`Could not connect to MongoDB: ${(err as Error).message}`);
+      throw new Error(
+        `Could not connect to MongoDB: ${(err as Error).message}${connectHint(err)}`,
+      );
     });
     return (await connected).db(dbName);
   }

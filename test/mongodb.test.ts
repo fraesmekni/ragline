@@ -1,6 +1,7 @@
 import type { Document } from "mongodb";
 import { describe, expect, it } from "vitest";
 import {
+  connectHint,
   createMongoStore,
   dbFromUri,
   mongoStore,
@@ -290,6 +291,19 @@ describe("helpers", () => {
     expect(() => sanitizeMetadata({ "a.b": 1 })).toThrow(/Invalid key "a.b"/);
     expect(() => sanitizeMetadata({ nested: { $gt: 1 } })).toThrow(/metadata.nested/);
     expect(() => sanitizeMetadata({ f: () => 1 })).toThrow(/function/);
+  });
+
+  it("explains common connection errors", () => {
+    expect(
+      connectHint(new Error("querySrv ENOTFOUND _mongodb._tcp.x.mongodb.net")),
+    ).toMatch(/connection string from Atlas/);
+    expect(connectHint(new Error("bad auth : authentication failed"))).toMatch(
+      /password/,
+    );
+    expect(connectHint(new Error("Server selection timed out after 30000 ms"))).toMatch(
+      /Network Access/,
+    );
+    expect(connectHint(new Error("something else"))).toBe("");
   });
 
   it("describes the index with tenant and document filters", () => {

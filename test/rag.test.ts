@@ -71,6 +71,42 @@ describe("createRAG: ingest", () => {
     await expect(rag.ingest("./no-such-folder")).rejects.toThrow(/Path not found/);
   });
 
+  it("ingests many records at once, embedding them in batches", async () => {
+    const batches: number[] = [];
+    const counting: Embedder = {
+      async embed(texts) {
+        batches.push(texts.length);
+        return fakeEmbedder.embed(texts);
+      },
+    };
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: counting, store: memoryStore(), llm });
+    const records = Array.from({ length: 5 }, (_, i) => ({
+      docId: `pet:${i}`,
+      text: i === 3 ? "A cat named Tom." : `Dog number ${i}.`,
+      metadata: { n: i },
+    }));
+    expect(await rag.ingest(records)).toMatchObject({ documents: 5, chunks: 5 });
+    expect(batches).toEqual([5]);
+    const { sources } = await rag.query("cat");
+    expect(sources[0]).toMatchObject({ docId: "pet:3", metadata: { n: 3 } });
+  });
+
+  it("rejects duplicate docIds and bad items in an array", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await expect(
+      rag.ingest([
+        { text: "a", docId: "x" },
+        { text: "b", docId: "x" },
+      ]),
+    ).rejects.toThrow(/Duplicate docId "x"/);
+    // @ts-expect-error testing a bad runtime value
+    await expect(rag.ingest([{ text: "a" }, { nope: 1 }])).rejects.toThrow(
+      /array of them/,
+    );
+  });
+
   it("rejects input that is neither a path nor { text }", async () => {
     const { llm } = recordingLLM();
     const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });

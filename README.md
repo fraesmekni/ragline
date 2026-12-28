@@ -3,41 +3,70 @@
 [![CI](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml/badge.svg)](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Add **chat-with-your-data** (retrieval-augmented generation) to any Node app in about 10 lines. TypeScript-first, no Python, no heavy framework — just pluggable embedders, vector stores and LLMs with sensible defaults.
+**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. No Python, no framework, zero runtime dependencies.
+
+<!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
 ```ts
 import { createRAG } from "ragline";
 import { openAI } from "ragline/openai";
-import { memoryStore } from "ragline/memory";
+import { mongoStore } from "ragline/mongodb";
 
 const rag = createRAG({
   embedder: openAI.embedder("text-embedding-3-small"),
-  store: memoryStore(),
+  store: mongoStore({ uri: process.env.MONGODB_URI, collection: "knowledge" }),
   llm: openAI.chat("gpt-4o-mini"),
 });
 
-await rag.ingest("./docs"); // a file or a folder, subfolders included
-const answer = await rag.query("What is our refund policy?");
+// Add your data once
+await rag.ingest("./docs");
 
-console.log(answer.text); // the grounded answer
+// Ask questions against it
+const answer = await rag.query("What is our refund policy?");
+console.log(answer.text); // the generated answer
 console.log(answer.sources); // the chunks it used, for citations
 ```
 
-## Why Ragline
+That's it. Ragline creates the Atlas Vector Search index for you, reads Markdown and PDF files (with page numbers for citations), streams answers, and keeps costs in check by default.
 
-Almost every RAG tool is Python-first. Ragline is built for the JavaScript/TypeScript ecosystem, and makes **MongoDB Atlas Vector Search a first-class store** — so a MERN developer can add RAG without leaving the database they already use.
+**Try it in 5 minutes:** [chat with your MongoDB data](examples/chat-with-mongodb), a complete Express app with streamed answers and citations.
 
 ## Install
 
 ```bash
-npm install ragline   # or: pnpm add ragline / yarn add ragline
+npm install ragline
+npm install mongodb   # for the MongoDB store
+npm install unpdf     # for PDF files
 ```
 
-Requires Node 20+. Works from both ESM (`import`) and CommonJS (`require`). Set your key:
+Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). Set `OPENAI_API_KEY` in your environment.
 
-```bash
-export OPENAI_API_KEY=sk-...
-```
+No database yet? Use the in-memory store to try things out: `import { memoryStore } from "ragline/memory"`.
+
+## Why Ragline
+
+Most RAG tooling is Python-first, and the JavaScript options are large frameworks. Ragline does one job, retrieval-augmented generation, with a small API and production defaults:
+
+- **MongoDB Atlas is a first-class store.** A MERN app can add RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
+- **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
+- **Safe by default.** Tenant isolation enforced in the store, retrieved text kept out of the system prompt, cost and rate limits on every pipeline, secrets masked in errors.
+- **Cheap to run.** Embeddings are cached, so re-ingesting unchanged documents costs nothing.
+- **Small.** About 35 KB built, no runtime dependencies. Providers are separate imports, so you only load what you use.
+
+### Why not LangChain.js?
+
+LangChain.js is a good choice when you need its breadth: agents, chains, and hundreds of integrations. Ragline is for when you want RAG and nothing else:
+
+|                        | Ragline                         | A general framework                                       |
+| ---------------------- | ------------------------------- | --------------------------------------------------------- |
+| Scope                  | RAG only                        | Agents, chains, tools, RAG, and more                      |
+| Setup                  | One function, `createRAG()`     | Compose loaders, splitters, stores, retrievers and chains |
+| Atlas vector index     | Created and checked for you     | Usually created by hand                                   |
+| Multi-tenant isolation | Built in, enforced in the store | Up to you                                                 |
+| Cost and rate limits   | On by default                   | Up to you                                                 |
+| Install size           | ~35 KB, no runtime dependencies | Many packages                                             |
+
+If you outgrow Ragline, every part is a plain interface (`Embedder`, `VectorStore`, `LLM`, `Loader`), so swapping in your own implementation is a few lines.
 
 ## Concepts
 

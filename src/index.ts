@@ -132,8 +132,11 @@ export interface TextInput {
   metadata?: Record<string, unknown>;
 }
 
-/** What `ingest()` accepts: a file or folder path, or raw text. */
-export type IngestSource = string | TextInput;
+/**
+ * What `ingest()` accepts: a file or folder path, raw text, or many texts at
+ * once (e.g. records from a database), which are embedded in batches.
+ */
+export type IngestSource = string | TextInput | TextInput[];
 
 /** Per-call options for `query()`. */
 export interface QueryOptions {
@@ -164,6 +167,7 @@ export interface RAG {
    * raw text. Ingesting the same document again replaces it, with no duplicates.
    * @example await rag.ingest("./docs");
    * @example await rag.ingest({ text: "Refunds take 5 days.", docId: "faq" });
+   * @example await rag.ingest(products.map((p) => ({ docId: `product:${p.sku}`, text: p.description })));
    */
   ingest(source: IngestSource): Promise<IngestResult>;
   /**
@@ -296,21 +300,30 @@ export function createRAG(config: RAGConfig): RAG {
       }
       return loader.load(source);
     }
-    if (typeof source.text !== "string") {
-      throw new Error("ingest() expects a path or { text: string }.");
-    }
-    if (source.text.length > limits.maxTextLength) {
+    const inputs = Array.isArray(source) ? source : [source];
+    let total = 0;
+    const seen = new Set<string>();
+    const docs = inputs.map((input): LoadedDoc => {
+      if (typeof input?.text !== "string") {
+        throw new Error(
+          "ingest() expects a path, { text: string }, or an array of them.",
+        );
+      }
+      total += input.text.length;
+      const docId = input.docId ?? `text-${hashText(input.text)}`;
+      if (seen.has(docId)) {
+        throw new Error(`Duplicate docId "${docId}" in one ingest() call.`);
+      }
+      seen.add(docId);
+      return { docId, text: input.text, metadata: input.metadata };
+    });
+    if (total > limits.maxTextLength) {
       throw new RaglineError(
         "LIMIT_EXCEEDED",
-        `Text is ${source.text.length} characters, over the limit of ${limits.maxTextLength}.`,
+        `Text is ${total} characters, over the limit of ${limits.maxTextLength}.`,
       );
     }
-    const doc: LoadedDoc = {
-      docId: source.docId ?? `text-${hashText(source.text)}`,
-      text: source.text,
-      metadata: source.metadata,
-    };
-    return { docs: [doc], skipped: [] };
+    return { docs, skipped: [] };
   }
 
   async function retrieve(question: string, topK: number): Promise<SearchResult[]> {

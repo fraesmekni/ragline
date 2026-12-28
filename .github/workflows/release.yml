@@ -30,5 +30,13 @@ jobs:
           if [ "$VERSION" != "${{ github.event.release.tag_name }}" ]; then
             echo "Tag ${{ github.event.release.tag_name }} does not match $VERSION" && exit 1
           fi
-      - run: pnpm check
-      - run: npm publish --provenance --access public
+      - name: Skip if this version is already on npm
+        id: published
+        run: |
+          if npm view "ragline@$(node -p "require('./package.json').version")" version >/dev/null 2>&1; then
+            echo "Already published, skipping." && echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.published.outputs.skip != 'true'
+        run: pnpm check
+      - if: steps.published.outputs.skip != 'true'
+        run: npm publish --provenance --access public

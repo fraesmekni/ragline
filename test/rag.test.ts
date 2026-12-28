@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { createRAG } from "../src/index";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createRAG, DEFAULT_TENANT } from "../src/index";
 import { memoryStore } from "../src/memory";
 import type { ChatMessage, Embedder, LLM } from "../src/types";
 
@@ -17,73 +20,247 @@ const fakeEmbedder: Embedder = {
   },
 };
 
-const fakeLLM: LLM = {
-  async generate(messages: ChatMessage[]) {
-    // Echo the retrieved context length so tests can assert grounding happened.
-    const system = messages.find((m) => m.role === "system")?.content.toLowerCase() ?? "";
-    return system.includes("cat") ? "Cats are independent pets. [1]" : "I don't know.";
-  },
-  async *stream() {
-    yield "Cats ";
-    yield "are ";
-    yield "great.";
-  },
+/** A fake LLM that records what it was sent. */
+function recordingLLM() {
+  const calls: ChatMessage[][] = [];
+  const llm: LLM = {
+    async generate(messages) {
+      calls.push(messages);
+      return messages[1]?.content.toLowerCase().includes("cat")
+        ? "Cats are independent pets. [1]"
+        : "I don't know.";
+    },
+    async *stream(messages) {
+      calls.push(messages);
+      yield "Cats ";
+      yield "are ";
+      yield "great.";
+    },
+  };
+  return { llm, calls };
+}
+
+const sentenceChunker = {
+  chunk: (t: string) =>
+    t
+      .split(". ")
+      .map((s) => s.trim())
+      .filter(Boolean),
 };
 
-describe("createRAG", () => {
+describe("createRAG: ingest", () => {
   it("ingests raw text and reports counts", async () => {
-    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm: fakeLLM });
-    const result = await rag.ingest(
-      "Cats are independent. Dogs are loyal. Fish are quiet.",
-    );
-    expect(result.documents).toBe(1);
-    expect(result.chunks).toBeGreaterThan(0);
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    const result = await rag.ingest({
+      text: "Cats are independent. Dogs are loyal. Fish are quiet.",
+    });
+    expect(result).toEqual({ documents: 1, chunks: 1 });
   });
 
-  it("retrieves the most relevant chunk for a query", async () => {
+  it("rejects a path that does not exist instead of storing it as text", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await expect(rag.ingest("./no-such-folder")).rejects.toThrow(/Path not found/);
+  });
+
+  it("rejects input that is neither a path nor { text }", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    // @ts-expect-error testing a bad runtime value
+    await expect(rag.ingest({ docId: "x" })).rejects.toThrow(/expects a path/);
+  });
+
+  it("replaces a document on re-ingest instead of duplicating it", async () => {
+    const { llm } = recordingLLM();
     const rag = createRAG({
       embedder: fakeEmbedder,
       store: memoryStore(),
-      llm: fakeLLM,
-      chunker: {
-        chunk: (t) =>
-          t
-            .split(". ")
-            .map((s) => s.trim())
-            .filter(Boolean),
-      },
+      llm,
+      chunker: sentenceChunker,
     });
-    await rag.ingest("Cats are independent. Dogs are loyal. Fish are quiet.");
+    await rag.ingest({ text: "Cats purr. Cats nap. Cats hunt.", docId: "cats" });
+    await rag.ingest({ text: "Cats purr.", docId: "cats" });
+    const answer = await rag.query("cats", { topK: 10 });
+    expect(answer.sources.map((s) => s.text)).toEqual(["Cats purr."]);
+  });
+
+  it("gives the same raw text the same id, so re-ingesting it is idempotent", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await rag.ingest({ text: "Cats are independent." });
+    await rag.ingest({ text: "Cats are independent." });
+    const answer = await rag.query("cats", { topK: 10 });
+    expect(answer.sources).toHaveLength(1);
+    expect(answer.sources[0].docId).toMatch(/^text-[0-9a-f]{16}$/);
+  });
+
+  it("keeps user metadata and adds the chunk index", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await rag.ingest({ text: "Cats.", docId: "c", metadata: { url: "https://x" } });
+    const { sources } = await rag.query("cats");
+    expect(sources[0].metadata).toEqual({ url: "https://x", chunkIndex: 0 });
+  });
+
+  it("leaves stored data untouched when embedding fails", async () => {
+    const { llm } = recordingLLM();
+    const store = memoryStore();
+    const good = createRAG({ embedder: fakeEmbedder, store, llm });
+    await good.ingest({ text: "Cats purr.", docId: "cats" });
+
+    const failing = createRAG({
+      embedder: {
+        embed: async () => {
+          throw new Error("network down");
+        },
+      },
+      store,
+      llm,
+    });
+    await expect(failing.ingest({ text: "new", docId: "cats" })).rejects.toThrow(
+      "network down",
+    );
+    expect((await good.query("cats")).sources[0].text).toBe("Cats purr.");
+  });
+
+  it("fails clearly when the embedder returns the wrong number of vectors", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({
+      embedder: { embed: async () => [] },
+      store: memoryStore(),
+      llm,
+    });
+    await expect(rag.ingest({ text: "Cats." })).rejects.toThrow(/0 vectors for 1 texts/);
+  });
+
+  it("batches embedding requests", async () => {
+    const batches: number[] = [];
+    const counting: Embedder = {
+      async embed(texts) {
+        batches.push(texts.length);
+        return fakeEmbedder.embed(texts);
+      },
+    };
+    const { llm } = recordingLLM();
+    const rag = createRAG({
+      embedder: counting,
+      store: memoryStore(),
+      llm,
+      chunker: sentenceChunker,
+      embedBatchSize: 2,
+    });
+    await rag.ingest({ text: "a cat. a dog. a fish. a cat dog. a fish cat." });
+    expect(batches).toEqual([2, 2, 1]);
+  });
+});
+
+describe("createRAG: folders", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ragline-rag-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("ingests a folder including subfolders, without id collisions", async () => {
+    await mkdir(join(dir, "a"));
+    await mkdir(join(dir, "b"));
+    await writeFile(join(dir, "a", "notes.md"), "Cats sleep a lot.");
+    await writeFile(join(dir, "b", "notes.md"), "Cats like boxes.");
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    expect(await rag.ingest(dir)).toEqual({ documents: 2, chunks: 2 });
+    const { sources } = await rag.query("cats", { topK: 10 });
+    expect(sources).toHaveLength(2);
+  });
+});
+
+describe("createRAG: query", () => {
+  it("retrieves the most relevant chunk and grounds the answer", async () => {
+    const { llm, calls } = recordingLLM();
+    const rag = createRAG({
+      embedder: fakeEmbedder,
+      store: memoryStore(),
+      llm,
+      chunker: sentenceChunker,
+    });
+    await rag.ingest({ text: "Cats are independent. Dogs are loyal. Fish are quiet." });
     const answer = await rag.query("tell me about cats");
-    expect(answer.sources.length).toBeGreaterThan(0);
     expect(answer.sources[0].text.toLowerCase()).toContain("cat");
     expect(answer.text).toContain("[1]");
+    // Retrieved text must not be in the system prompt.
+    expect(calls[0][0].role).toBe("system");
+    expect(calls[0][0].content).not.toContain("Cats are independent");
+    expect(calls[0][1].content).toContain("Cats are independent");
   });
 
-  it("isolates by tenantId", async () => {
-    const store = memoryStore();
-    const acme = createRAG({
+  it("respects topK from config and per call", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({
       embedder: fakeEmbedder,
-      store,
-      llm: fakeLLM,
-      tenantId: "acme",
+      store: memoryStore(),
+      llm,
+      chunker: sentenceChunker,
+      topK: 1,
     });
-    const other = createRAG({
-      embedder: fakeEmbedder,
-      store,
-      llm: fakeLLM,
-      tenantId: "other",
-    });
-    await acme.ingest("Cats are independent.");
-    const answer = await other.query("cats");
-    expect(answer.sources.length).toBe(0);
+    await rag.ingest({ text: "a cat. a dog. a fish" });
+    expect((await rag.query("cat")).sources).toHaveLength(1);
+    expect((await rag.query("cat", { topK: 3 })).sources).toHaveLength(3);
   });
 
-  it("streams tokens", async () => {
-    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm: fakeLLM });
-    await rag.ingest("Cats are independent.");
+  it("rejects an empty question and a bad topK", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await expect(rag.query("   ")).rejects.toThrow(/non-empty/);
+    await expect(rag.query("cats", { topK: 0 })).rejects.toThrow(/positive integer/);
+  });
+
+  it("streams tokens and returns sources for citations", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await rag.ingest({ text: "Cats are independent." });
+    const { textStream, sources } = await rag.query("cats", { stream: true });
+    expect(sources[0].text).toBe("Cats are independent.");
     let out = "";
-    for await (const token of rag.stream("cats")) out += token;
+    for await (const token of textStream) out += token;
     expect(out).toBe("Cats are great.");
+  });
+});
+
+describe("createRAG: tenants", () => {
+  it("isolates tenants sharing one store", async () => {
+    const store = memoryStore();
+    const { llm } = recordingLLM();
+    const acme = createRAG({ embedder: fakeEmbedder, store, llm, tenantId: "acme" });
+    const other = createRAG({ embedder: fakeEmbedder, store, llm, tenantId: "other" });
+    await acme.ingest({ text: "Cats are independent." });
+    expect((await other.query("cats")).sources).toHaveLength(0);
+    expect((await acme.query("cats")).sources).toHaveLength(1);
+  });
+
+  it("does not let an unscoped pipeline read a named tenant's data", async () => {
+    const store = memoryStore();
+    const { llm } = recordingLLM();
+    const acme = createRAG({ embedder: fakeEmbedder, store, llm, tenantId: "acme" });
+    const unscoped = createRAG({ embedder: fakeEmbedder, store, llm });
+    await acme.ingest({ text: "Cats are secret." });
+    expect((await unscoped.query("cats")).sources).toHaveLength(0);
+  });
+
+  it("stores chunks under the default tenant when none is given", async () => {
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    await rag.ingest({ text: "Cats." });
+    expect((await rag.query("cats")).sources[0].tenantId).toBe(DEFAULT_TENANT);
+  });
+
+  it("rejects invalid config", () => {
+    const { llm } = recordingLLM();
+    const base = { embedder: fakeEmbedder, store: memoryStore(), llm };
+    expect(() => createRAG({ ...base, tenantId: " " })).toThrow(/tenantId/);
+    expect(() => createRAG({ ...base, topK: 1.5 })).toThrow(/topK/);
+    expect(() => createRAG({ ...base, embedBatchSize: 0 })).toThrow(/embedBatchSize/);
   });
 });

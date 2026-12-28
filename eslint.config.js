@@ -41,5 +41,10 @@ export default tseslint.config(
     files: ["examples/**", "scripts/**"],
     rules: { "no-console": "off" },
   },
+  {
+    // The demo's chat page runs in the browser.
+    files: ["examples/**/public/**"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
   prettier,
 );

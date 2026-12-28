@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Summit &amp; Pine · Help center</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="top">
+        <div>
+          <h1>Summit &amp; Pine help center</h1>
+          <p class="sub">Answers from our docs and product catalog, with sources.</p>
+        </div>
+        <span class="badge">Ragline + MongoDB Atlas</span>
+      </header>
+
+      <section id="thread" class="thread" aria-live="polite">
+        <div class="empty" id="empty">
+          <p>Try one of these:</p>
+          <div class="chips">
+            <button type="button" class="chip">What is your refund policy?</button>
+            <button type="button" class="chip">
+              Which tent should I buy for winter camping?
+            </button>
+            <button type="button" class="chip">
+              Is my stove still under warranty after 18 months?
+            </button>
+            <button type="button" class="chip">
+              How much is shipping on a $60 order?
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <form id="ask" class="ask">
+        <input
+          id="question"
+          name="question"
+          autocomplete="off"
+          maxlength="1000"
+          placeholder="Ask about returns, shipping, warranty or products…"
+          required
+        />
+        <button id="send" type="submit">Ask</button>
+      </form>
+    </main>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

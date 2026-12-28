@@ -3,12 +3,41 @@
  * default implementation, so any part can be swapped without touching the rest.
  */
 
+/** Part of a document with its own metadata, e.g. one page of a PDF. */
+export interface DocSection {
+  text: string;
+  /** Merged into the metadata of every chunk cut from this section, e.g. `{ page: 4 }`. */
+  metadata?: Record<string, unknown>;
+}
+
 /** A raw document, before chunking. */
 export interface LoadedDoc {
-  /** Stable identifier, e.g. the file path relative to the ingested folder. */
+  /** Stable identifier, e.g. the file path relative to the working directory. */
   docId: string;
+  /** The full text. Ignored for chunking when `sections` is set. */
   text: string;
+  /** Stored with every chunk of the document. */
   metadata?: Record<string, unknown>;
+  /**
+   * Optional parts that are chunked separately, so each chunk knows where it
+   * came from. A chunk never spans two sections.
+   */
+  sections?: DocSection[];
+}
+
+/** A file the loader found but could not use, and why. */
+export interface SkippedFile {
+  /** The file's id, e.g. "docs/scan.pdf". */
+  docId: string;
+  /** Why it was skipped, e.g. "no extractable text (scanned PDF?)". */
+  reason: string;
+}
+
+/** What a loader returns. */
+export interface LoadResult {
+  docs: LoadedDoc[];
+  /** Files found but not loaded. Reported in `ingest()`'s result. */
+  skipped: SkippedFile[];
 }
 
 /** A single chunk of a document, optionally with its embedding. */
@@ -31,7 +60,7 @@ export interface SearchResult extends Chunk {
 
 /** Loads documents from a file or folder path. */
 export interface Loader {
-  load(path: string): Promise<LoadedDoc[]>;
+  load(path: string): Promise<LoadResult>;
 }
 
 /** Splits document text into chunks. */

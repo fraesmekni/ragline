@@ -23,6 +23,12 @@ function escapeAttribute(value: string): string {
   );
 }
 
+/** ` page="4"` when the chunk comes from a known page, so the LLM can cite it. */
+function pageAttribute(s: SearchResult): string {
+  const page = s.metadata?.page;
+  return typeof page === "number" && Number.isInteger(page) ? ` page="${page}"` : "";
+}
+
 /**
  * Builds the messages for the LLM. The retrieved chunks go in the user turn,
  * fenced in tags, kept apart from both the system prompt and the question.
@@ -31,7 +37,7 @@ export function buildMessages(question: string, sources: SearchResult[]): ChatMe
   const context = sources
     .map(
       (s, i) =>
-        `<source id="${i + 1}" document="${escapeAttribute(s.docId)}">\n` +
+        `<source id="${i + 1}" document="${escapeAttribute(s.docId)}"${pageAttribute(s)}>\n` +
         `${neutralizeTags(s.text)}\n</source>`,
     )
     .join("\n");

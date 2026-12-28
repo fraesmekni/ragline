@@ -38,6 +38,14 @@ describe("buildMessages", () => {
     expect(user.content).toContain('document="a&quot;&gt;&lt;b"');
   });
 
+  it("adds the page number when the chunk has one", () => {
+    const paged = { ...source("text", "book.pdf"), metadata: { page: 7 } };
+    const odd = { ...source("text", "x.md"), metadata: { page: "7" } };
+    const [, user] = buildMessages("q", [paged, odd]);
+    expect(user.content).toContain('<source id="1" document="book.pdf" page="7">');
+    expect(user.content).toContain('<source id="2" document="x.md">');
+  });
+
   it("says when nothing was found", () => {
     const [, user] = buildMessages("q", []);
     expect(user.content).toContain("(no documents found)");

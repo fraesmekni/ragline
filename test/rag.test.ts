@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createRAG, DEFAULT_TENANT } from "../src/index";
 import { memoryStore } from "../src/memory";
 import type { ChatMessage, Embedder, LLM } from "../src/types";
+import { makePdf } from "./helpers/pdf";
 
 /** A deterministic fake embedder: no network, encodes a few keyword features. */
 const fakeEmbedder: Embedder = {
@@ -55,7 +56,7 @@ describe("createRAG: ingest", () => {
     const result = await rag.ingest({
       text: "Cats are independent. Dogs are loyal. Fish are quiet.",
     });
-    expect(result).toEqual({ documents: 1, chunks: 1 });
+    expect(result).toEqual({ documents: 1, chunks: 1, skipped: [] });
   });
 
   it("rejects a path that does not exist instead of storing it as text", async () => {
@@ -171,9 +172,46 @@ describe("createRAG: folders", () => {
     await writeFile(join(dir, "b", "notes.md"), "Cats like boxes.");
     const { llm } = recordingLLM();
     const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
-    expect(await rag.ingest(dir)).toEqual({ documents: 2, chunks: 2 });
+    expect(await rag.ingest(dir)).toEqual({ documents: 2, chunks: 2, skipped: [] });
     const { sources } = await rag.query("cats", { topK: 10 });
     expect(sources).toHaveLength(2);
+  });
+});
+
+describe("createRAG: PDFs", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "ragline-rag-pdf-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the page number on every chunk and shows it to the LLM", async () => {
+    await writeFile(
+      join(dir, "handbook.pdf"),
+      makePdf(["Dogs must be on a leash.", "Cats may roam freely."]),
+    );
+    const { llm, calls } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    const result = await rag.ingest(dir);
+    expect(result).toEqual({ documents: 1, chunks: 2, skipped: [] });
+
+    const { sources } = await rag.query("cats");
+    expect(sources[0].text).toBe("Cats may roam freely.");
+    expect(sources[0].metadata).toMatchObject({ page: 2, pages: 2, chunkIndex: 1 });
+    expect(calls[0][1].content).toMatch(/document="[^"]*handbook\.pdf" page="2"/);
+  });
+
+  it("reports skipped files in the ingest result", async () => {
+    await writeFile(join(dir, "scan.pdf"), makePdf([""]));
+    await writeFile(join(dir, "notes.md"), "Cats nap.");
+    const { llm } = recordingLLM();
+    const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
+    const result = await rag.ingest(dir);
+    expect(result.documents).toBe(1);
+    expect(result.skipped).toHaveLength(1);
+    expect(result.skipped[0].reason).toMatch(/scanned PDF/);
   });
 });
 

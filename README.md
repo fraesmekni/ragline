@@ -48,13 +48,41 @@ Ragline is two pipelines sharing one swappable core:
 
 Every stage is an interface with a default, so you can swap any part.
 
-| Stage    | Default                         | Swap in            |
-| -------- | ------------------------------- | ------------------ |
-| Loader   | `.txt` / `.md` files, recursive | your own `Loader`  |
-| Chunker  | paragraph-aware (1000/150)      | your own `Chunker` |
-| Embedder | `openAI.embedder()`             | any `Embedder`     |
-| Store    | `memoryStore()`                 | `mongoStore()`     |
-| LLM      | `openAI.chat()`                 | any `LLM`          |
+| Stage    | Default                          | Swap in                     |
+| -------- | -------------------------------- | --------------------------- |
+| Loader   | `.txt`, `.md`, `.pdf`, recursive | your own parser or `Loader` |
+| Chunker  | paragraph-aware (1000/150)       | your own `Chunker`          |
+| Embedder | `openAI.embedder()`              | any `Embedder`              |
+| Store    | `memoryStore()`                  | `mongoStore()`              |
+| LLM      | `openAI.chat()`                  | any `LLM`                   |
+
+## Files: text, Markdown and PDF
+
+`rag.ingest("./docs")` reads `.txt`, `.md` and `.pdf` files, subfolders included. Hidden folders and `node_modules` are skipped.
+
+- **PDF**: every chunk keeps its page number (`metadata.page`), and the LLM sees it, so answers can cite "handbook.pdf, page 4". Needs one extra package: `npm install unpdf`.
+- **Markdown**: front matter (`title:`, `tags:`) becomes metadata.
+- **Files that can't be used are reported, not silently dropped**: scanned PDFs with no text layer, broken files, and files over 20 MB.
+
+```ts
+const result = await rag.ingest("./docs");
+// { documents: 42, chunks: 380, skipped: [{ docId: "docs/scan.pdf", reason: "no extractable text (scanned PDF? OCR is not supported)" }] }
+```
+
+Need another format? Add a parser:
+
+```ts
+import { createRAG, createFileLoader } from "ragline";
+
+const rag = createRAG({
+  // ...embedder, store, llm
+  loader: createFileLoader({
+    parsers: {
+      ".html": async (bytes) => ({ text: htmlToText(new TextDecoder().decode(bytes)) }),
+    },
+  }),
+});
+```
 
 ## MongoDB Atlas
 
@@ -137,7 +165,7 @@ const rag = createRAG({ embedder, store, llm, tenantId: user.orgId });
 
 ## Status
 
-v0.1 in progress: in-memory and MongoDB Atlas stores, OpenAI providers. Next: PDF loader, then hardening. Later: rerankers, more providers, a hosted version. Contributions welcome.
+v0.1 in progress: in-memory and MongoDB Atlas stores, text/Markdown/PDF loading, OpenAI providers. Next: hardening (cost and rate guards, retries). Later: rerankers, more providers, a hosted version. Contributions welcome.
 
 ## Development
 

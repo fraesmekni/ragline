@@ -19,6 +19,7 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
   const docs: MongoChunkDocument[] = [];
   const indexes: Document[] = opts.existingIndex ? [opts.existingIndex] : [];
   const pipelines: Document[][] = [];
+  const regularIndexes: Document[][] = [];
   let collectionExists = Boolean(opts.existingIndex);
   let polls = 0;
 
@@ -67,6 +68,20 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
         .slice(0, vs.limit);
       return { toArray: async () => results };
     },
+    find(filter: Document) {
+      const wanted = new Set(filter.contentHash.$in as string[]);
+      const found = docs
+        .filter(
+          (d) =>
+            d.tenantId === filter.tenantId && d.contentHash && wanted.has(d.contentHash),
+        )
+        .map((d) => ({ contentHash: d.contentHash, embedding: d.embedding }));
+      return { toArray: async () => found };
+    },
+    async createIndexes(specs: Document[]) {
+      regularIndexes.push(specs);
+      return specs.map((s) => s.name);
+    },
     listSearchIndexes(name: string) {
       return {
         toArray: async () => {
@@ -104,7 +119,7 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
     },
     { indexTimeoutMs: 60_000 },
   );
-  return { store, docs, indexes, pipelines, isClosed: () => closed };
+  return { store, docs, indexes, regularIndexes, pipelines, isClosed: () => closed };
 }
 
 function chunk(id: string, embedding: number[], extra: Partial<Chunk> = {}): Chunk {
@@ -207,6 +222,32 @@ describe("mongoStore (with a fake Atlas)", () => {
     expect(docs).toHaveLength(0);
   });
 
+  it("creates the regular indexes it needs, including a unique chunk index", async () => {
+    const { store, regularIndexes } = fakeAtlas();
+    await store.add([chunk("a", [1, 0])]);
+    expect(regularIndexes[0].map((i) => i.name)).toEqual([
+      "ragline_chunk",
+      "ragline_doc",
+      "ragline_hash",
+    ]);
+    expect(regularIndexes[0][0]).toMatchObject({
+      key: { tenantId: 1, chunkId: 1 },
+      unique: true,
+    });
+  });
+
+  it("stores content hashes and finds cached embeddings within a tenant", async () => {
+    const { store, docs } = fakeAtlas();
+    await store.add([
+      chunk("a", [1, 0], { contentHash: "h1" }),
+      chunk("b", [0, 1], { contentHash: "h2", tenantId: "t2" }),
+    ]);
+    expect(docs[0].contentHash).toBe("h1");
+    const found = await store.findEmbeddings?.(["h1", "h2", "h3"], t1);
+    expect(found).toEqual(new Map([["h1", [1, 0]]]));
+    expect(await store.findEmbeddings?.([], t1)).toEqual(new Map());
+  });
+
   it("does nothing for an empty batch and closes its connection", async () => {
     const { store, indexes, isClosed } = fakeAtlas();
     await store.add([]);
@@ -221,6 +262,7 @@ describe("mongoStore (with a fake Atlas)", () => {
       {
         getCollection: async () =>
           ({
+            createIndexes: async () => [],
             listSearchIndexes: () => ({
               toArray: async () => [{ name: "ragline_vector_index", queryable: false }],
             }),
@@ -240,6 +282,7 @@ describe("mongoStore (with a fake Atlas)", () => {
       {
         getCollection: async () =>
           ({
+            createIndexes: async () => [],
             listSearchIndexes: () => ({
               toArray: async () => [
                 { name: "ragline_vector_index", queryable: false, status: "FAILED" },

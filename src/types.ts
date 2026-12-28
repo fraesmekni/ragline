@@ -50,6 +50,11 @@ export interface Chunk {
   metadata?: Record<string, unknown>;
   /** Tenant isolation key. Always set; single-tenant apps use `"default"`. */
   tenantId: string;
+  /**
+   * Hash of the embedder id and the text. Lets a re-ingest reuse the stored
+   * embedding of an unchanged chunk instead of paying for a new one.
+   */
+  contentHash?: string;
 }
 
 /** A chunk returned from a search, with its similarity score. */
@@ -70,6 +75,12 @@ export interface Chunker {
 
 /** Turns text into embedding vectors. Must accept and return a batch. */
 export interface Embedder {
+  /**
+   * Identifies the model, e.g. "openai:text-embedding-3-small". When set,
+   * embeddings are cached in the store and reused for unchanged text. Change
+   * it whenever the vectors would change.
+   */
+  readonly id?: string;
   embed(texts: string[]): Promise<number[][]>;
 }
 
@@ -89,6 +100,11 @@ export interface VectorStore {
   search(embedding: number[], topK: number, scope: StoreScope): Promise<SearchResult[]>;
   /** Removes every chunk of one document, within one tenant only. */
   deleteDocument(docId: string, scope: StoreScope): Promise<void>;
+  /**
+   * Optional embedding cache: returns the stored embeddings for the given
+   * content hashes, within one tenant only. Hashes not found are left out.
+   */
+  findEmbeddings?(hashes: string[], scope: StoreScope): Promise<Map<string, number[]>>;
 }
 
 export interface ChatMessage {

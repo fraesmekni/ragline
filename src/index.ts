@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { createChunker } from "./chunker";
 import { createFileLoader } from "./loaders/files";
+import { RaglineError } from "./errors";
+import { estimateTokens, mapWithConcurrency, RateLimiter } from "./guards";
 import { buildMessages } from "./prompt";
 import type {
   Chunk,
@@ -32,6 +34,8 @@ export {
 } from "./loaders/parsers";
 export type { FileParser, ParsedFile } from "./loaders/parsers";
 export { buildMessages, SYSTEM_PROMPT } from "./prompt";
+export { RaglineError, redactSecrets } from "./errors";
+export type { RaglineErrorCode } from "./errors";
 
 /** The tenant used when `RAGConfig.tenantId` is not set. */
 export const DEFAULT_TENANT = "default";
@@ -70,6 +74,49 @@ export interface RAGConfig {
    * @default 96
    */
   embedBatchSize?: number;
+  /**
+   * How many embedding requests run at the same time during ingest.
+   * @default 4
+   */
+  embedConcurrency?: number;
+  /** Cost and abuse guards. Every limit has a safe default; raise them as needed. */
+  limits?: RAGLimits;
+}
+
+/**
+ * Guards against runaway cost and abuse. A call over a limit fails with a
+ * `RaglineError` whose `code` is "LIMIT_EXCEEDED" or "RATE_LIMITED". Use
+ * `Infinity` to turn a limit off.
+ */
+export interface RAGLimits {
+  /**
+   * Queries allowed per minute, per pipeline. Over the limit, `query()`
+   * fails at once instead of calling the providers.
+   * @default 600
+   */
+  maxQueriesPerMinute?: number;
+  /**
+   * Longest question accepted, in characters.
+   * @default 4000
+   */
+  maxQuestionLength?: number;
+  /**
+   * Longest raw text accepted by `ingest({ text })`, in characters.
+   * @default 10_000_000
+   */
+  maxTextLength?: number;
+  /**
+   * Most chunks one `ingest()` call may produce.
+   * @default 50_000
+   */
+  maxChunksPerIngest?: number;
+  /**
+   * Most tokens one `ingest()` call may send to the embedder (estimated, about
+   * 4 characters per token). 10 million tokens cost about $0.20 with
+   * text-embedding-3-small. Cached chunks do not count.
+   * @default 10_000_000
+   */
+  maxEmbeddingTokensPerIngest?: number;
 }
 
 /** Raw text to ingest, instead of a file or folder path. */
@@ -102,8 +149,12 @@ export interface IngestResult {
   documents: number;
   /** Files found but not loaded, with the reason (too large, scanned PDF...). */
   skipped: SkippedFile[];
-  /** Number of chunks embedded and stored. */
+  /** Number of chunks stored. */
   chunks: number;
+  /** Texts sent to the embedder (each paid for). */
+  embedded: number;
+  /** Chunks that reused an embedding (unchanged since the last ingest, or duplicated). */
+  reused: number;
 }
 
 /** A RAG pipeline, as returned by `createRAG()`. */
@@ -136,6 +187,11 @@ function hashText(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
+/** Cache key for an embedding: the same text embedded by the same model. */
+function contentHash(embedderId: string, text: string): string {
+  return createHash("sha256").update(embedderId).update("\0").update(text).digest("hex");
+}
+
 /**
  * Creates a RAG pipeline from an embedder, a vector store and an LLM.
  *
@@ -151,25 +207,82 @@ export function createRAG(config: RAGConfig): RAG {
   const loader = config.loader ?? createFileLoader();
   const defaultTopK = config.topK ?? 4;
   const batchSize = config.embedBatchSize ?? 96;
+  const concurrency = config.embedConcurrency ?? 4;
   const tenantId = config.tenantId ?? DEFAULT_TENANT;
   const scope = { tenantId };
+  const limits = {
+    maxQueriesPerMinute: config.limits?.maxQueriesPerMinute ?? 600,
+    maxQuestionLength: config.limits?.maxQuestionLength ?? 4000,
+    maxTextLength: config.limits?.maxTextLength ?? 10_000_000,
+    maxChunksPerIngest: config.limits?.maxChunksPerIngest ?? 50_000,
+    maxEmbeddingTokensPerIngest: config.limits?.maxEmbeddingTokensPerIngest ?? 10_000_000,
+  };
+  const queryLimiter = new RateLimiter(limits.maxQueriesPerMinute);
 
   if (!tenantId.trim()) throw new Error("tenantId must not be empty.");
   assertPositiveInt("topK", defaultTopK);
   assertPositiveInt("embedBatchSize", batchSize);
+  assertPositiveInt("embedConcurrency", concurrency);
+  for (const [name, value] of Object.entries(limits)) {
+    if (!(value > 0)) throw new Error(`limits.${name} must be positive, got ${value}.`);
+  }
 
+  /** Embeds in batches, a few requests at a time, keeping the input order. */
   async function embedBatched(texts: string[]): Promise<number[][]> {
-    const out: number[][] = [];
+    const batches: string[][] = [];
     for (let i = 0; i < texts.length; i += batchSize) {
-      const vectors = await config.embedder.embed(texts.slice(i, i + batchSize));
-      out.push(...vectors);
+      batches.push(texts.slice(i, i + batchSize));
     }
-    if (out.length !== texts.length) {
-      throw new Error(
-        `Embedder returned ${out.length} vectors for ${texts.length} texts.`,
+    const results = await mapWithConcurrency(batches, concurrency, async (batch) => {
+      const vectors = await config.embedder.embed(batch);
+      if (vectors.length !== batch.length) {
+        throw new RaglineError(
+          "PROVIDER_ERROR",
+          `Embedder returned ${vectors.length} vectors for ${batch.length} texts.`,
+        );
+      }
+      return vectors;
+    });
+    return results.flat();
+  }
+
+  /**
+   * Gives every chunk an embedding, paying only for text not seen before:
+   * stored embeddings are reused through the store's cache, and duplicate
+   * chunks in one ingest are embedded once.
+   */
+  async function embedChunks(chunks: Chunk[]): Promise<{ embedded: number }> {
+    const embedderId = config.embedder.id;
+    if (embedderId) {
+      for (const c of chunks) c.contentHash = contentHash(embedderId, c.text);
+    }
+    const keyOf = (c: Chunk) => c.contentHash ?? c.text;
+
+    let cached = new Map<string, number[]>();
+    if (embedderId && config.store.findEmbeddings && chunks.length > 0) {
+      const hashes = [...new Set(chunks.map(keyOf))];
+      cached = await config.store.findEmbeddings(hashes, scope);
+    }
+
+    const toEmbed = new Map<string, string>();
+    for (const c of chunks) {
+      if (!cached.has(keyOf(c))) toEmbed.set(keyOf(c), c.text);
+    }
+    const texts = [...toEmbed.values()];
+    const tokens = texts.reduce((sum, t) => sum + estimateTokens(t), 0);
+    if (tokens > limits.maxEmbeddingTokensPerIngest) {
+      throw new RaglineError(
+        "LIMIT_EXCEEDED",
+        `This ingest would embed about ${tokens} tokens, over the limit of ` +
+          `${limits.maxEmbeddingTokensPerIngest}. Ingest less at once, or raise ` +
+          `limits.maxEmbeddingTokensPerIngest.`,
       );
     }
-    return out;
+
+    const vectors = await embedBatched(texts);
+    const fresh = new Map([...toEmbed.keys()].map((key, i) => [key, vectors[i]]));
+    for (const c of chunks) c.embedding = cached.get(keyOf(c)) ?? fresh.get(keyOf(c));
+    return { embedded: texts.length };
   }
 
   async function resolveDocs(source: IngestSource): Promise<LoadResult> {
@@ -186,6 +299,12 @@ export function createRAG(config: RAGConfig): RAG {
     if (typeof source.text !== "string") {
       throw new Error("ingest() expects a path or { text: string }.");
     }
+    if (source.text.length > limits.maxTextLength) {
+      throw new RaglineError(
+        "LIMIT_EXCEEDED",
+        `Text is ${source.text.length} characters, over the limit of ${limits.maxTextLength}.`,
+      );
+    }
     const doc: LoadedDoc = {
       docId: source.docId ?? `text-${hashText(source.text)}`,
       text: source.text,
@@ -196,7 +315,14 @@ export function createRAG(config: RAGConfig): RAG {
 
   async function retrieve(question: string, topK: number): Promise<SearchResult[]> {
     if (!question.trim()) throw new Error("query() needs a non-empty question.");
+    if (question.length > limits.maxQuestionLength) {
+      throw new RaglineError(
+        "LIMIT_EXCEEDED",
+        `Question is ${question.length} characters, over the limit of ${limits.maxQuestionLength}.`,
+      );
+    }
     assertPositiveInt("topK", topK);
+    queryLimiter.take("queries");
     const [queryVector] = await config.embedder.embed([question]);
     return config.store.search(queryVector, topK, scope);
   }
@@ -237,11 +363,15 @@ export function createRAG(config: RAGConfig): RAG {
       }));
 
       const all = perDoc.flatMap((d) => d.chunks);
+      if (all.length > limits.maxChunksPerIngest) {
+        throw new RaglineError(
+          "LIMIT_EXCEEDED",
+          `This ingest would create ${all.length} chunks, over the limit of ` +
+            `${limits.maxChunksPerIngest}. Ingest less at once, or raise limits.maxChunksPerIngest.`,
+        );
+      }
       // Embed everything first: if the embedder fails, the stored data is untouched.
-      const vectors = await embedBatched(all.map((c) => c.text));
-      all.forEach((c, i) => {
-        c.embedding = vectors[i];
-      });
+      const { embedded } = await embedChunks(all);
 
       // Replace each document as a whole, so a shorter new version leaves no stale chunks.
       for (const { doc, chunks } of perDoc) {
@@ -249,7 +379,13 @@ export function createRAG(config: RAGConfig): RAG {
         if (chunks.length > 0) await config.store.add(chunks);
       }
 
-      return { documents: docs.length, chunks: all.length, skipped };
+      return {
+        documents: docs.length,
+        chunks: all.length,
+        embedded,
+        reused: all.length - embedded,
+        skipped,
+      };
     },
 
     query: query as RAG["query"],

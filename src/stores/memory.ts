@@ -66,6 +66,22 @@ export function memoryStore(): VectorStore {
       return results.sort((a, b) => b.score - a.score).slice(0, topK);
     },
 
+    async findEmbeddings(
+      hashes: string[],
+      scope: StoreScope,
+    ): Promise<Map<string, number[]>> {
+      const found = new Map<string, number[]>();
+      const byId = tenants.get(requireTenant(scope));
+      if (!byId) return found;
+      const wanted = new Set(hashes);
+      for (const chunk of byId.values()) {
+        if (chunk.contentHash && chunk.embedding && wanted.has(chunk.contentHash)) {
+          found.set(chunk.contentHash, chunk.embedding);
+        }
+      }
+      return found;
+    },
+
     async deleteDocument(docId: string, scope: StoreScope): Promise<void> {
       const byId = tenants.get(requireTenant(scope));
       if (!byId) return;

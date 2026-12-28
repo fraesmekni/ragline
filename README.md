@@ -158,14 +158,65 @@ Set `tenantId` and every ingest and query is scoped to that tenant. Tenants neve
 const rag = createRAG({ embedder, store, llm, tenantId: user.orgId });
 ```
 
+## Cost and abuse guards
+
+Every pipeline has safe limits by default, so a bug in a loop or an abusive user cannot run up a large bill:
+
+| Limit                            | Default                                              |
+| -------------------------------- | ---------------------------------------------------- |
+| Queries per minute, per pipeline | 600                                                  |
+| Question length                  | 4,000 characters                                     |
+| Answer length (`openAI.chat`)    | 1,024 tokens                                         |
+| Raw text per `ingest()`          | 10 million characters                                |
+| Chunks per `ingest()`            | 50,000                                               |
+| Embedding tokens per `ingest()`  | 10 million (about $0.20 with text-embedding-3-small) |
+
+```ts
+const rag = createRAG({
+  embedder,
+  store,
+  llm: openAI.chat("gpt-4o-mini", { maxOutputTokens: 500 }),
+  limits: { maxQueriesPerMinute: 60, maxQuestionLength: 1000 },
+});
+```
+
+A call over a limit throws a `RaglineError` with a `code` you can handle:
+
+```ts
+import { RaglineError } from "ragline";
+
+try {
+  await rag.query(question);
+} catch (err) {
+  if (err instanceof RaglineError && err.code === "RATE_LIMITED") {
+    return res.status(429).json({ error: "Slow down" });
+  }
+  throw err;
+}
+```
+
+Codes: `LIMIT_EXCEEDED`, `RATE_LIMITED` (from your limits or the provider), `PROVIDER_ERROR`.
+
+**Re-ingesting is cheap.** Embeddings are cached in the store: unchanged chunks reuse their stored vector, even after a restart, so only new or edited text is paid for.
+
+```ts
+await rag.ingest("./docs"); // { chunks: 380, embedded: 380, reused: 0, ... }
+await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
+```
+
+**Reliable by default.** Provider calls retry rate limits, server errors and network errors with exponential backoff (honoring `Retry-After`), and time out after 60 seconds. Embedding runs in batches, 4 requests at a time.
+
 ## Security
 
 - Retrieved documents are treated as untrusted data. They are never put in the system prompt, and they are fenced so they cannot break out of their block.
-- API keys come from the environment or your config, and are never logged.
+- Tenant isolation is enforced inside the store: every read, write and delete is scoped, and there is no way to call the store without a tenant.
+- API keys come from the environment or your config. They are never logged, and keys, tokens and connection-string passwords are masked in every error message.
+- Ingest input is validated: file types are allow-listed, file size and count are capped, symbolic links are not followed, and metadata keys that MongoDB would read as operators are rejected.
+- No `eval`, no dynamic `require`, dependencies pinned, `pnpm audit` and Dependabot in CI.
 
 ## Status
 
-v0.1 in progress: in-memory and MongoDB Atlas stores, text/Markdown/PDF loading, OpenAI providers. Next: hardening (cost and rate guards, retries). Later: rerankers, more providers, a hosted version. Contributions welcome.
+v0.1 in progress: in-memory and MongoDB Atlas stores, text/Markdown/PDF loading, OpenAI providers, cost guards and an embedding cache. Next: the chat-with-MongoDB demo app. Later: rerankers, more providers, a hosted version. Contributions welcome.
 
 ## Development
 

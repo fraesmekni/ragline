@@ -9,6 +9,8 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**/*.ts"],
       reporter: ["text", "html"],
+      // CI fails if coverage drops below these.
+      thresholds: { statements: 80, branches: 80, functions: 80, lines: 80 },
     },
   },
 });

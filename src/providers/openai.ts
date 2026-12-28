@@ -1,134 +1,193 @@
+import { RaglineError } from "../errors";
 import type { ChatMessage, Embedder, LLM } from "../types";
+import { fetchWithRetry } from "./http";
+import type { RetryOptions } from "./http";
 
 const DEFAULT_BASE_URL = "https://api.openai.com/v1";
 
 export interface ProviderOptions {
-  /** API key. Falls back to process.env.OPENAI_API_KEY. Never logged. */
+  /** API key. Falls back to `process.env.OPENAI_API_KEY`. Never logged. */
   apiKey?: string;
-  /** Override for OpenAI-compatible gateways (Azure, local proxies, etc.). */
+  /** For OpenAI-compatible APIs (Azure, gateways, local servers). */
   baseURL?: string;
+  /**
+   * Retries for rate limits (429), server errors (5xx) and network errors,
+   * with exponential backoff that honors `Retry-After`.
+   * @default 3
+   */
+  maxRetries?: number;
+  /**
+   * Time to wait for the provider to start answering, per attempt, in ms.
+   * @default 60_000
+   */
+  timeoutMs?: number;
+  /** Overridable for tests. */
+  fetch?: typeof fetch;
 }
 
-function resolveKey(opts: ProviderOptions): string {
-  const key = opts.apiKey ?? process.env.OPENAI_API_KEY;
-  if (!key) {
+export interface ChatOptions extends ProviderOptions {
+  /**
+   * Maximum tokens in one answer: a cap on the cost of every query.
+   * @default 1024
+   */
+  maxOutputTokens?: number;
+  /** Sampling temperature. Lower is more factual. @default the provider's default */
+  temperature?: number;
+}
+
+interface Connection {
+  apiKey: string;
+  baseURL: string;
+  retry: RetryOptions;
+}
+
+function connect(opts: ProviderOptions): Connection {
+  const apiKey = opts.apiKey ?? process.env.OPENAI_API_KEY;
+  if (!apiKey) {
     throw new Error("OpenAI API key missing. Set OPENAI_API_KEY or pass { apiKey }.");
   }
-  return key;
+  return {
+    apiKey,
+    baseURL: (opts.baseURL ?? DEFAULT_BASE_URL).replace(/\/+$/, ""),
+    retry: {
+      maxRetries: opts.maxRetries ?? 3,
+      timeoutMs: opts.timeoutMs ?? 60_000,
+      fetch: opts.fetch,
+    },
+  };
 }
 
-/** Read an error body without leaking the Authorization header. */
-async function errorText(res: Response): Promise<string> {
-  try {
-    return (await res.text()).slice(0, 500);
-  } catch {
-    return "<no body>";
-  }
-}
-
-class OpenAIEmbedder implements Embedder {
-  constructor(
-    private readonly model: string,
-    private readonly apiKey: string,
-    private readonly baseURL: string,
-  ) {}
-
-  async embed(texts: string[]): Promise<number[][]> {
-    if (texts.length === 0) return [];
-    const res = await fetch(`${this.baseURL}/embeddings`, {
+function post(conn: Connection, path: string, body: unknown, label: string) {
+  return fetchWithRetry(
+    `${conn.baseURL}${path}`,
+    {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${conn.apiKey}`,
       },
-      body: JSON.stringify({ model: this.model, input: texts }),
-    });
-    if (!res.ok) {
-      throw new Error(
-        `OpenAI embeddings request failed: ${res.status} ${await errorText(res)}`,
+      body: JSON.stringify(body),
+    },
+    label,
+    conn.retry,
+  );
+}
+
+class OpenAIEmbedder implements Embedder {
+  readonly id: string;
+
+  constructor(
+    private readonly model: string,
+    private readonly conn: Connection,
+  ) {
+    this.id = `openai:${model}`;
+  }
+
+  async embed(texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) return [];
+    const res = await post(
+      this.conn,
+      "/embeddings",
+      { model: this.model, input: texts },
+      "OpenAI embeddings request",
+    );
+    const json = (await res.json()) as {
+      data?: { index: number; embedding: number[] }[];
+    };
+    if (!Array.isArray(json.data) || json.data.length !== texts.length) {
+      throw new RaglineError(
+        "PROVIDER_ERROR",
+        "OpenAI returned an unexpected embeddings response.",
       );
     }
-    const json = (await res.json()) as { data: { embedding: number[] }[] };
-    return json.data.map((d) => d.embedding);
+    // Order by index: the API does not promise to keep the input order.
+    return [...json.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
   }
 }
 
 class OpenAIChat implements LLM {
   constructor(
     private readonly model: string,
-    private readonly apiKey: string,
-    private readonly baseURL: string,
+    private readonly conn: Connection,
+    private readonly opts: ChatOptions,
   ) {}
 
-  async generate(messages: ChatMessage[]): Promise<string> {
-    const res = await fetch(`${this.baseURL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: JSON.stringify({ model: this.model, messages }),
-    });
-    if (!res.ok) {
-      throw new Error(
-        `OpenAI chat request failed: ${res.status} ${await errorText(res)}`,
-      );
-    }
-    const json = (await res.json()) as {
-      choices: { message: { content: string } }[];
+  private body(messages: ChatMessage[], stream: boolean) {
+    return {
+      model: this.model,
+      messages,
+      max_completion_tokens: this.opts.maxOutputTokens ?? 1024,
+      ...(this.opts.temperature === undefined
+        ? {}
+        : { temperature: this.opts.temperature }),
+      ...(stream ? { stream: true } : {}),
     };
-    return json.choices[0]?.message?.content ?? "";
+  }
+
+  async generate(messages: ChatMessage[]): Promise<string> {
+    const res = await post(
+      this.conn,
+      "/chat/completions",
+      this.body(messages, false),
+      "OpenAI chat request",
+    );
+    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    return json.choices?.[0]?.message?.content ?? "";
   }
 
   async *stream(messages: ChatMessage[]): AsyncIterable<string> {
-    const res = await fetch(`${this.baseURL}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: JSON.stringify({ model: this.model, messages, stream: true }),
-    });
-    if (!res.ok || !res.body) {
-      throw new Error(`OpenAI chat stream failed: ${res.status} ${await errorText(res)}`);
-    }
+    const res = await post(
+      this.conn,
+      "/chat/completions",
+      this.body(messages, true),
+      "OpenAI chat stream",
+    );
+    if (!res.body)
+      throw new RaglineError("PROVIDER_ERROR", "OpenAI chat stream had no body.");
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith("data:")) continue;
-        const data = trimmed.slice(5).trim();
-        if (data === "[DONE]") return;
-        try {
-          const json = JSON.parse(data) as {
-            choices: { delta?: { content?: string } }[];
-          };
-          const delta = json.choices[0]?.delta?.content;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const data = trimmed.slice(5).trim();
+          if (data === "[DONE]") return;
+          let delta: string | undefined;
+          try {
+            const json = JSON.parse(data) as {
+              choices?: { delta?: { content?: string } }[];
+            };
+            delta = json.choices?.[0]?.delta?.content;
+          } catch {
+            continue; // keep-alive or a partial line
+          }
           if (delta) yield delta;
-        } catch {
-          // Ignore keep-alive and non-JSON lines.
         }
       }
+    } finally {
+      // Stop the download if the caller breaks out of the loop early.
+      await reader.cancel().catch(() => {});
     }
   }
 }
 
 /** Factory for OpenAI embedders and chat models. */
 export const openAI = {
+  /** An embedder, e.g. `openAI.embedder("text-embedding-3-small")`. */
   embedder(model = "text-embedding-3-small", opts: ProviderOptions = {}): Embedder {
-    return new OpenAIEmbedder(model, resolveKey(opts), opts.baseURL ?? DEFAULT_BASE_URL);
+    return new OpenAIEmbedder(model, connect(opts));
   },
 
-  chat(model = "gpt-4o-mini", opts: ProviderOptions = {}): LLM {
-    return new OpenAIChat(model, resolveKey(opts), opts.baseURL ?? DEFAULT_BASE_URL);
+  /** A chat model, e.g. `openAI.chat("gpt-4o-mini", { maxOutputTokens: 500 })`. */
+  chat(model = "gpt-4o-mini", opts: ChatOptions = {}): LLM {
+    return new OpenAIChat(model, connect(opts), opts);
   },
 };

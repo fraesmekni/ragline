@@ -56,7 +56,13 @@ describe("createRAG: ingest", () => {
     const result = await rag.ingest({
       text: "Cats are independent. Dogs are loyal. Fish are quiet.",
     });
-    expect(result).toEqual({ documents: 1, chunks: 1, skipped: [] });
+    expect(result).toEqual({
+      documents: 1,
+      chunks: 1,
+      embedded: 1,
+      reused: 0,
+      skipped: [],
+    });
   });
 
   it("rejects a path that does not exist instead of storing it as text", async () => {
@@ -172,7 +178,13 @@ describe("createRAG: folders", () => {
     await writeFile(join(dir, "b", "notes.md"), "Cats like boxes.");
     const { llm } = recordingLLM();
     const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
-    expect(await rag.ingest(dir)).toEqual({ documents: 2, chunks: 2, skipped: [] });
+    expect(await rag.ingest(dir)).toEqual({
+      documents: 2,
+      chunks: 2,
+      embedded: 2,
+      reused: 0,
+      skipped: [],
+    });
     const { sources } = await rag.query("cats", { topK: 10 });
     expect(sources).toHaveLength(2);
   });
@@ -195,7 +207,13 @@ describe("createRAG: PDFs", () => {
     const { llm, calls } = recordingLLM();
     const rag = createRAG({ embedder: fakeEmbedder, store: memoryStore(), llm });
     const result = await rag.ingest(dir);
-    expect(result).toEqual({ documents: 1, chunks: 2, skipped: [] });
+    expect(result).toEqual({
+      documents: 1,
+      chunks: 2,
+      embedded: 2,
+      reused: 0,
+      skipped: [],
+    });
 
     const { sources } = await rag.query("cats");
     expect(sources[0].text).toBe("Cats may roam freely.");

@@ -15,6 +15,7 @@ const uri = process.env.MONGODB_URI;
 
 /** Small fake vectors, so no OpenAI key or cost is needed. */
 const embedder: Embedder = {
+  id: "fake:integration",
   async embed(texts) {
     return texts.map((t) => {
       const l = t.toLowerCase();
@@ -89,5 +90,22 @@ describe.skipIf(!uri)("mongoStore against Atlas", () => {
       (a) => a.sources.some((s) => s.text === "Cats nap all day."),
     );
     expect(replaced.sources.filter((s) => s.docId === "cats")).toHaveLength(1);
+
+    // Unchanged text is not embedded again: the cache lives in MongoDB.
+    const again = await acme.ingest({ text: "Dogs are loyal.", docId: "dogs" });
+    expect(again).toMatchObject({ embedded: 0, reused: 1 });
+
+    // The store created its regular indexes, including the unique chunk index.
+    const client = new MongoClient(uri as string);
+    try {
+      const names = (await client.db(db).collection(collection).indexes()).map(
+        (i) => i.name,
+      );
+      expect(names).toEqual(
+        expect.arrayContaining(["ragline_chunk", "ragline_doc", "ragline_hash"]),
+      );
+    } finally {
+      await client.close();
+    }
   });
 });

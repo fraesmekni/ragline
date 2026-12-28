@@ -1,6 +1,7 @@
 import { MongoClient } from "mongodb";
 import type { Collection, Document } from "mongodb";
 import type { Chunk, SearchResult, StoreScope, VectorStore } from "../types";
+import { redactSecrets } from "../errors";
 import { requireTenant } from "./scope";
 
 /** How Atlas compares vectors. OpenAI embeddings are normalized, so cosine and dotProduct agree. */
@@ -71,6 +72,8 @@ export interface MongoChunkDocument {
   embedding: number[];
   metadata: Record<string, unknown>;
   tenantId: string;
+  /** Hash of the embedder id and the text, for the embedding cache. */
+  contentHash?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -124,8 +127,24 @@ export function sanitizeMetadata(value: unknown, path = "metadata"): unknown {
 /** Minimal view of the collection the store needs. Lets tests use a fake. */
 export type ChunkCollection = Pick<
   Collection<MongoChunkDocument>,
-  "bulkWrite" | "deleteMany" | "aggregate" | "listSearchIndexes" | "createSearchIndex"
+  | "bulkWrite"
+  | "deleteMany"
+  | "aggregate"
+  | "find"
+  | "createIndexes"
+  | "listSearchIndexes"
+  | "createSearchIndex"
 >;
+
+/**
+ * Regular indexes for the store's own lookups. Without them, every upsert,
+ * delete and cache lookup would scan the whole collection.
+ */
+export const CHUNK_INDEXES = [
+  { key: { tenantId: 1, chunkId: 1 }, name: "ragline_chunk", unique: true },
+  { key: { tenantId: 1, docId: 1 }, name: "ragline_doc" },
+  { key: { tenantId: 1, contentHash: 1 }, name: "ragline_hash" },
+] as const;
 
 export interface MongoStoreInternals {
   getCollection(): Promise<ChunkCollection>;
@@ -185,6 +204,9 @@ export function createMongoStore(
       });
     }
 
+    // Creating an index that already exists with the same options is a no-op.
+    await col.createIndexes(CHUNK_INDEXES.map((i) => ({ ...i })));
+
     const deadline = Date.now() + timeoutMs;
     while (!index || index.queryable !== true) {
       if (index?.status === "FAILED") {
@@ -230,6 +252,7 @@ export function createMongoStore(
                   string,
                   unknown
                 >,
+                ...(chunk.contentHash ? { contentHash: chunk.contentHash } : {}),
                 updatedAt: now,
               },
               $setOnInsert: { createdAt: now },
@@ -276,6 +299,30 @@ export function createMongoStore(
         tenantId: d.tenantId as string,
         score: d.score as number,
       }));
+    },
+
+    async findEmbeddings(
+      hashes: string[],
+      scope: StoreScope,
+    ): Promise<Map<string, number[]>> {
+      const tenantId = requireTenant(scope);
+      const found = new Map<string, number[]>();
+      if (hashes.length === 0) return found;
+      const col = await internals.getCollection();
+      // Look up in slices, so a huge ingest never builds one enormous query.
+      for (let i = 0; i < hashes.length; i += 1000) {
+        const docs = await col
+          .find(
+            { tenantId, contentHash: { $in: hashes.slice(i, i + 1000) } },
+            { projection: { _id: 0, contentHash: 1, embedding: 1 } },
+          )
+          .toArray();
+        for (const d of docs) {
+          if (d.contentHash && Array.isArray(d.embedding))
+            found.set(d.contentHash, d.embedding);
+        }
+      }
+      return found;
     },
 
     async deleteDocument(docId: string, scope: StoreScope): Promise<void> {
@@ -346,7 +393,10 @@ export function mongoStore(opts: MongoStoreOptions): MongoVectorStore {
       connected = undefined;
       // Driver errors do not include the password, but keep the URI out entirely.
       throw new Error(
-        `Could not connect to MongoDB: ${(err as Error).message}${connectHint(err)}`,
+        redactSecrets(
+          `Could not connect to MongoDB: ${(err as Error).message}${connectHint(err)}`,
+        ),
+        { cause: err },
       );
     });
     return (await connected).db(dbName);

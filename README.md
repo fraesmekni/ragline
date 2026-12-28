@@ -16,7 +16,7 @@ const rag = createRAG({
   llm: openAI.chat("gpt-4o-mini"),
 });
 
-await rag.ingest("./docs"); // a file, a folder, or raw text
+await rag.ingest("./docs"); // a file or a folder, subfolders included
 const answer = await rag.query("What is our refund policy?");
 
 console.log(answer.text); // the grounded answer
@@ -48,21 +48,53 @@ Ragline is two pipelines sharing one swappable core:
 
 Every stage is an interface with a default, so you can swap any part.
 
-| Stage    | Default                      | Swap in            |
-| -------- | ---------------------------- | ------------------ |
-| Loader   | text + markdown files        | your own `Loader`  |
-| Chunker  | character chunker (1000/150) | your own `Chunker` |
-| Embedder | `openAI.embedder()`          | any `Embedder`     |
-| Store    | `memoryStore()`              | MongoDB (coming)   |
-| LLM      | `openAI.chat()`              | any `LLM`          |
+| Stage    | Default                         | Swap in            |
+| -------- | ------------------------------- | ------------------ |
+| Loader   | `.txt` / `.md` files, recursive | your own `Loader`  |
+| Chunker  | paragraph-aware (1000/150)      | your own `Chunker` |
+| Embedder | `openAI.embedder()`             | any `Embedder`     |
+| Store    | `memoryStore()`                 | MongoDB (coming)   |
+| LLM      | `openAI.chat()`                 | any `LLM`          |
+
+## Raw text
+
+Not everything lives in files. Pass text directly, with an id so you can update it later:
+
+```ts
+await rag.ingest({
+  text: faqText,
+  docId: "faq",
+  metadata: { url: "https://example.com/faq" },
+});
+```
+
+Ingesting the same `docId` (or the same file) again replaces it. No duplicates.
 
 ## Streaming
 
+Pass `stream: true` to get tokens as they arrive. The sources are ready before the first token, so a chat UI can show citations straight away.
+
 ```ts
-for await (const token of rag.stream("Summarise the handbook")) {
+const { textStream, sources } = await rag.query("Summarise the handbook", {
+  stream: true,
+});
+for await (const token of textStream) {
   process.stdout.write(token);
 }
 ```
+
+## Multi-tenant apps
+
+Set `tenantId` and every ingest and query is scoped to that tenant. Tenants never see each other's data, and leaving `tenantId` out does not bypass the check: it uses a separate `"default"` tenant.
+
+```ts
+const rag = createRAG({ embedder, store, llm, tenantId: user.orgId });
+```
+
+## Security
+
+- Retrieved documents are treated as untrusted data. They are never put in the system prompt, and they are fenced so they cannot break out of their block.
+- API keys come from the environment or your config, and are never logged.
 
 ## Status
 

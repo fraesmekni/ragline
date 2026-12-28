@@ -15,12 +15,15 @@ async function main() {
     llm: openAI.chat("gpt-4o-mini"),
   });
 
-  await rag.ingest(`
+  await rag.ingest({
+    docId: "about-ragline",
+    text: `
     Ragline is an open-source TypeScript library for retrieval-augmented
     generation. It supports pluggable embedders, vector stores and LLMs.
     The in-memory store needs no setup. The MongoDB store scales to millions
     of vectors using Atlas Vector Search.
-  `);
+  `,
+  });
 
   const answer = await rag.query("What vector stores does Ragline support?");
   console.log("\nAnswer:\n" + answer.text);

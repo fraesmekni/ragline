@@ -27,7 +27,7 @@ async function run(label, core, memory) {
     store: memory.memoryStore(),
     llm: fakeLLM,
   });
-  const ingested = await rag.ingest("the cat sat on the mat");
+  const ingested = await rag.ingest({ text: "the cat sat on the mat" });
   assert.equal(ingested.chunks, 1);
   const answer = await rag.query("cat?");
   assert.equal(answer.text, "ok");

@@ -33,7 +33,7 @@ jobs:
       - name: Skip if this version is already on npm
         id: published
         run: |
-          if npm view "ragline@$(node -p "require('./package.json').version")" version >/dev/null 2>&1; then
+          if npm view "@faresmekni/ragline@$(node -p "require('./package.json').version")" version >/dev/null 2>&1; then
             echo "Already published, skipping." && echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       - if: steps.published.outputs.skip != 'true'

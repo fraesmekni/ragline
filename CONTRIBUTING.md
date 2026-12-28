@@ -21,5 +21,5 @@ pnpm check   # typecheck, lint, format, tests, build, smoke test
 - Keep each pull request focused on one change.
 - Add or update tests for behavior changes. Coverage must stay above 80%.
 - Run `pnpm check` before pushing; CI runs the same checks.
-- New providers or stores belong in their own sub-path export (like `ragline/mongodb`)
+- New providers or stores belong in their own sub-path export (like `@faresmekni/ragline/mongodb`)
   and their SDKs must be optional peer dependencies.

@@ -12,7 +12,7 @@
   "dependencies": {
     "express": "5.3.0",
     "mongodb": "7.10.1",
-    "ragline": "workspace:*",
+    "@faresmekni/ragline": "workspace:*",
     "unpdf": "3.1.0"
   }
 }

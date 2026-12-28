@@ -1,5 +1,5 @@
 {
-  "name": "ragline",
+  "name": "@faresmekni/ragline",
   "version": "0.1.0",
   "description": "Add chat-with-your-data (RAG) to any Node app in about 10 lines. TypeScript-first, pluggable embedders, vector stores and LLMs.",
   "type": "module",
@@ -121,5 +121,8 @@
     "typescript-eslint": "8.77.0",
     "unpdf": "3.1.0",
     "vitest": "5.1.2"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

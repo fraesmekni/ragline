@@ -1,7 +1,7 @@
 import "./env.js";
-import { createRAG } from "ragline";
-import { mongoStore } from "ragline/mongodb";
-import { openAI } from "ragline/openai";
+import { createRAG } from "@faresmekni/ragline";
+import { mongoStore } from "@faresmekni/ragline/mongodb";
+import { openAI } from "@faresmekni/ragline/openai";
 
 export const DB_NAME = "ragline_demo";
 

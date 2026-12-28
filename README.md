@@ -1,7 +1,7 @@
 # Ragline
 
 [![CI](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml/badge.svg)](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/ragline.svg)](https://www.npmjs.com/package/ragline)
+[![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. No Python, no framework, zero runtime dependencies.
@@ -9,9 +9,9 @@
 <!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
 ```ts
-import { createRAG } from "ragline";
-import { openAI } from "ragline/openai";
-import { mongoStore } from "ragline/mongodb";
+import { createRAG } from "@faresmekni/ragline";
+import { openAI } from "@faresmekni/ragline/openai";
+import { mongoStore } from "@faresmekni/ragline/mongodb";
 
 const rag = createRAG({
   embedder: openAI.embedder("text-embedding-3-small"),
@@ -35,14 +35,14 @@ That's it. Ragline creates the Atlas Vector Search index for you, reads Markdown
 ## Install
 
 ```bash
-npm install ragline
+npm install @faresmekni/ragline
 npm install mongodb   # for the MongoDB store
 npm install unpdf     # for PDF files
 ```
 
 Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). Set `OPENAI_API_KEY` in your environment.
 
-No database yet? Use the in-memory store to try things out: `import { memoryStore } from "ragline/memory"`.
+No database yet? Use the in-memory store to try things out: `import { memoryStore } from "@faresmekni/ragline/memory"`.
 
 ## Why Ragline
 
@@ -102,7 +102,7 @@ const result = await rag.ingest("./docs");
 Need another format? Add a parser:
 
 ```ts
-import { createRAG, createFileLoader } from "ragline";
+import { createRAG, createFileLoader } from "@faresmekni/ragline";
 
 const rag = createRAG({
   // ...embedder, store, llm
@@ -123,7 +123,7 @@ npm install mongodb
 ```
 
 ```ts
-import { mongoStore } from "ragline/mongodb";
+import { mongoStore } from "@faresmekni/ragline/mongodb";
 
 const rag = createRAG({
   embedder: openAI.embedder("text-embedding-3-small"),
@@ -213,7 +213,7 @@ const rag = createRAG({
 A call over a limit throws a `RaglineError` with a `code` you can handle:
 
 ```ts
-import { RaglineError } from "ragline";
+import { RaglineError } from "@faresmekni/ragline";
 
 try {
   await rag.query(question);

@@ -48,13 +48,80 @@ Ragline is two pipelines sharing one swappable core:
 
 Every stage is an interface with a default, so you can swap any part.
 
-| Stage    | Default                         | Swap in            |
-| -------- | ------------------------------- | ------------------ |
-| Loader   | `.txt` / `.md` files, recursive | your own `Loader`  |
-| Chunker  | paragraph-aware (1000/150)      | your own `Chunker` |
-| Embedder | `openAI.embedder()`             | any `Embedder`     |
-| Store    | `memoryStore()`                 | MongoDB (coming)   |
-| LLM      | `openAI.chat()`                 | any `LLM`          |
+| Stage    | Default                          | Swap in                     |
+| -------- | -------------------------------- | --------------------------- |
+| Loader   | `.txt`, `.md`, `.pdf`, recursive | your own parser or `Loader` |
+| Chunker  | paragraph-aware (1000/150)       | your own `Chunker`          |
+| Embedder | `openAI.embedder()`              | any `Embedder`              |
+| Store    | `memoryStore()`                  | `mongoStore()`              |
+| LLM      | `openAI.chat()`                  | any `LLM`                   |
+
+## Files: text, Markdown and PDF
+
+`rag.ingest("./docs")` reads `.txt`, `.md` and `.pdf` files, subfolders included. Hidden folders and `node_modules` are skipped.
+
+- **PDF**: every chunk keeps its page number (`metadata.page`), and the LLM sees it, so answers can cite "handbook.pdf, page 4". Needs one extra package: `npm install unpdf`.
+- **Markdown**: front matter (`title:`, `tags:`) becomes metadata.
+- **Files that can't be used are reported, not silently dropped**: scanned PDFs with no text layer, broken files, and files over 20 MB.
+
+```ts
+const result = await rag.ingest("./docs");
+// { documents: 42, chunks: 380, skipped: [{ docId: "docs/scan.pdf", reason: "no extractable text (scanned PDF? OCR is not supported)" }] }
+```
+
+Need another format? Add a parser:
+
+```ts
+import { createRAG, createFileLoader } from "ragline";
+
+const rag = createRAG({
+  // ...embedder, store, llm
+  loader: createFileLoader({
+    parsers: {
+      ".html": async (bytes) => ({ text: htmlToText(new TextDecoder().decode(bytes)) }),
+    },
+  }),
+});
+```
+
+## MongoDB Atlas
+
+Keep your vectors next to the rest of your data. Ragline creates the collection and the Atlas Vector Search index for you on first use, and waits until the index is ready. No clicking around in the Atlas UI.
+
+```bash
+npm install mongodb
+```
+
+```ts
+import { mongoStore } from "ragline/mongodb";
+
+const rag = createRAG({
+  embedder: openAI.embedder("text-embedding-3-small"),
+  store: mongoStore({ uri: process.env.MONGODB_URI, collection: "knowledge" }),
+  llm: openAI.chat("gpt-4o-mini"),
+});
+```
+
+Already have a `MongoClient` in your app? Pass it instead: `mongoStore({ client, db: "app", collection: "knowledge" })`.
+
+Each chunk is one document:
+
+```json
+{
+  "chunkId": "docs/handbook.md#4",
+  "docId": "docs/handbook.md",
+  "text": "Refunds are processed within 5 days...",
+  "embedding": [0.013, -0.021, ...],
+  "metadata": { "source": "docs/handbook.md", "chunkIndex": 4 },
+  "tenantId": "default",
+  "createdAt": "2026-12-28T00:00:00Z",
+  "updatedAt": "2026-12-28T00:00:00Z"
+}
+```
+
+If your app's database user may not create indexes, set `autoCreateIndex: false` and run `await store.ensureIndex(1536)` once from a setup script with an admin user. To create the index by hand instead, `vectorIndexDefinition(1536)` gives you the exact JSON for the Atlas UI.
+
+Atlas only accepts connections from IP addresses in your project's **Network Access** list. Add your own IP, not `0.0.0.0/0`.
 
 ## Raw text
 
@@ -98,7 +165,7 @@ const rag = createRAG({ embedder, store, llm, tenantId: user.orgId });
 
 ## Status
 
-v0.1 — in-memory store and OpenAI providers. On the roadmap: MongoDB Atlas store, PDF loader, rerankers, and a hosted version. Contributions welcome.
+v0.1 in progress: in-memory and MongoDB Atlas stores, text/Markdown/PDF loading, OpenAI providers. Next: hardening (cost and rate guards, retries). Later: rerankers, more providers, a hosted version. Contributions welcome.
 
 ## Development
 
@@ -106,6 +173,10 @@ v0.1 — in-memory store and OpenAI providers. On the roadmap: MongoDB Atlas sto
 corepack enable   # once, to get pnpm
 pnpm install
 pnpm check        # typecheck, lint, format, test, build, smoke test
+
+# Optional: run the MongoDB tests against a real Atlas cluster.
+# Put MONGODB_URI in .env (see .env.example), then:
+pnpm test:integration
 ```
 
 ## License

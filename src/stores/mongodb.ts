@@ -1,0 +1,375 @@
+import { MongoClient } from "mongodb";
+import type { Collection, Document } from "mongodb";
+import type { Chunk, SearchResult, StoreScope, VectorStore } from "../types";
+import { requireTenant } from "./scope";
+
+/** How Atlas compares vectors. OpenAI embeddings are normalized, so cosine and dotProduct agree. */
+export type VectorSimilarity = "cosine" | "dotProduct" | "euclidean";
+
+export interface MongoStoreOptions {
+  /**
+   * Connection string, e.g. `process.env.MONGODB_URI`. Not needed if you pass
+   * `client`. It is never logged or included in error messages.
+   */
+  uri?: string;
+  /** An existing `MongoClient` to reuse, e.g. the one your app already has. */
+  client?: MongoClient;
+  /**
+   * Database name.
+   * @default the database in the connection string, or "ragline"
+   */
+  db?: string;
+  /** Collection that holds the chunks, one document per chunk. */
+  collection: string;
+  /**
+   * Name of the Atlas Vector Search index.
+   * @default "ragline_vector_index"
+   */
+  indexName?: string;
+  /**
+   * Similarity function used by the index.
+   * @default "cosine"
+   */
+  similarity?: VectorSimilarity;
+  /**
+   * Create the collection and the vector search index automatically when they
+   * do not exist, and wait until the index is ready. Turn it off if your app's
+   * database user may not create indexes, and run `ensureIndex()` from a setup
+   * script instead.
+   * @default true
+   */
+  autoCreateIndex?: boolean;
+  /**
+   * Candidates Atlas considers per result. Higher is more accurate and slower.
+   * @default 20
+   */
+  candidatesPerResult?: number;
+  /**
+   * How long to wait for a new index to become queryable, in milliseconds.
+   * @default 180_000
+   */
+  indexTimeoutMs?: number;
+}
+
+/** A vector store backed by MongoDB Atlas Vector Search. */
+export interface MongoVectorStore extends VectorStore {
+  /**
+   * Creates the collection and the vector search index if they are missing,
+   * then waits until the index can be queried. Safe to call many times.
+   */
+  ensureIndex(dimensions: number): Promise<void>;
+  /** Closes the connection, if this store opened it (not a `client` you passed in). */
+  close(): Promise<void>;
+}
+
+/** The shape of one chunk document in MongoDB. */
+export interface MongoChunkDocument {
+  /** The chunk id, unique within a tenant: `${docId}#${index}`. */
+  chunkId: string;
+  docId: string;
+  text: string;
+  embedding: number[];
+  metadata: Record<string, unknown>;
+  tenantId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * The Atlas Vector Search index definition Ragline uses. Exported so you can
+ * also create the index by hand, in the Atlas UI or with `mongosh`.
+ */
+export function vectorIndexDefinition(
+  dimensions: number,
+  similarity: VectorSimilarity = "cosine",
+): Document {
+  return {
+    fields: [
+      { type: "vector", path: "embedding", numDimensions: dimensions, similarity },
+      { type: "filter", path: "tenantId" },
+      { type: "filter", path: "docId" },
+    ],
+  };
+}
+
+const MAX_CANDIDATES = 10_000;
+
+/**
+ * Copies metadata into a form that is safe to store. Keys that start with "$"
+ * or contain "." are rejected, because MongoDB treats them as operators or
+ * paths. Values that are not plain JSON data (functions, symbols) are rejected.
+ */
+export function sanitizeMetadata(value: unknown, path = "metadata"): unknown {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) {
+    return value;
+  }
+  if (value instanceof Date) return new Date(value.getTime());
+  if (Array.isArray(value))
+    return value.map((v, i) => sanitizeMetadata(v, `${path}[${i}]`));
+  if (typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(value)) {
+      if (key.startsWith("$") || key.includes(".")) {
+        throw new Error(
+          `Invalid key "${key}" in ${path}: keys cannot start with "$" or contain ".".`,
+        );
+      }
+      if (v !== undefined) out[key] = sanitizeMetadata(v, `${path}.${key}`);
+    }
+    return out;
+  }
+  throw new Error(`Unsupported value of type ${typeof value} in ${path}.`);
+}
+
+/** Minimal view of the collection the store needs. Lets tests use a fake. */
+export type ChunkCollection = Pick<
+  Collection<MongoChunkDocument>,
+  "bulkWrite" | "deleteMany" | "aggregate" | "listSearchIndexes" | "createSearchIndex"
+>;
+
+export interface MongoStoreInternals {
+  getCollection(): Promise<ChunkCollection>;
+  createCollection(): Promise<void>;
+  close(): Promise<void>;
+  /** Waits between index status checks. Overridable so tests run fast. */
+  sleep?(ms: number): Promise<void>;
+}
+
+/** Builds the store on top of a collection getter. `mongoStore()` is the public entry point. */
+export function createMongoStore(
+  internals: MongoStoreInternals,
+  opts: Omit<MongoStoreOptions, "uri" | "client" | "db" | "collection">,
+): MongoVectorStore {
+  const indexName = opts.indexName ?? "ragline_vector_index";
+  const similarity = opts.similarity ?? "cosine";
+  const autoCreate = opts.autoCreateIndex ?? true;
+  const perResult = opts.candidatesPerResult ?? 20;
+  const timeoutMs = opts.indexTimeoutMs ?? 180_000;
+  let indexReady: Promise<void> | undefined;
+
+  async function findIndex(col: ChunkCollection): Promise<Document | undefined> {
+    try {
+      const found = await col.listSearchIndexes(indexName).toArray();
+      return found[0];
+    } catch (err) {
+      // The collection does not exist yet: there is no index either.
+      if (isNamespaceNotFound(err)) return undefined;
+      throw err;
+    }
+  }
+
+  async function ensure(dimensions: number): Promise<void> {
+    if (!Number.isInteger(dimensions) || dimensions < 1) {
+      throw new Error(`Vector dimensions must be a positive integer, got ${dimensions}.`);
+    }
+    const col = await internals.getCollection();
+    let index = await findIndex(col);
+
+    if (index) {
+      const field = (index.latestDefinition?.fields as Document[] | undefined)?.find(
+        (f) => f.type === "vector",
+      );
+      if (field && field.numDimensions !== dimensions) {
+        throw new Error(
+          `The index "${indexName}" expects ${field.numDimensions}-dimension vectors, ` +
+            `but the embedder produces ${dimensions}. Use a new collection, or drop ` +
+            `the index, when you change embedding model.`,
+        );
+      }
+    } else {
+      await internals.createCollection();
+      await col.createSearchIndex({
+        name: indexName,
+        type: "vectorSearch",
+        definition: vectorIndexDefinition(dimensions, similarity),
+      });
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (!index || index.queryable !== true) {
+      if (index?.status === "FAILED") {
+        throw new Error(`Atlas reports the vector index "${indexName}" as FAILED.`);
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `The vector index "${indexName}" was not ready after ${timeoutMs} ms. ` +
+            `Check its status in Atlas, then try again.`,
+        );
+      }
+      await (internals.sleep ?? sleep)(2000);
+      index = await findIndex(col);
+    }
+  }
+
+  function ensureOnce(dimensions: number): Promise<void> {
+    indexReady ??= ensure(dimensions).catch((err: unknown) => {
+      indexReady = undefined; // let a later call retry
+      throw err;
+    });
+    return indexReady;
+  }
+
+  return {
+    ensureIndex: ensureOnce,
+
+    async add(chunks: Chunk[]): Promise<void> {
+      if (chunks.length === 0) return;
+      const now = new Date();
+      const ops = chunks.map((chunk) => {
+        const tenantId = requireTenant(chunk);
+        if (!chunk.embedding) throw new Error(`Chunk "${chunk.id}" has no embedding.`);
+        return {
+          updateOne: {
+            filter: { tenantId, chunkId: chunk.id },
+            update: {
+              $set: {
+                docId: chunk.docId,
+                text: chunk.text,
+                embedding: chunk.embedding,
+                metadata: sanitizeMetadata(chunk.metadata ?? {}) as Record<
+                  string,
+                  unknown
+                >,
+                updatedAt: now,
+              },
+              $setOnInsert: { createdAt: now },
+            },
+            upsert: true,
+          },
+        };
+      });
+      const dims = chunks[0].embedding?.length ?? 0;
+      if (autoCreate) await ensureOnce(dims);
+      const col = await internals.getCollection();
+      await col.bulkWrite(ops, { ordered: false });
+    },
+
+    async search(
+      embedding: number[],
+      topK: number,
+      scope: StoreScope,
+    ): Promise<SearchResult[]> {
+      const tenantId = requireTenant(scope);
+      if (autoCreate) await ensureOnce(embedding.length);
+      const col = await internals.getCollection();
+      const docs = await col
+        .aggregate([
+          {
+            $vectorSearch: {
+              index: indexName,
+              path: "embedding",
+              queryVector: embedding,
+              numCandidates: Math.min(Math.max(topK * perResult, 100), MAX_CANDIDATES),
+              limit: topK,
+              filter: { tenantId: { $eq: tenantId } },
+            },
+          },
+          { $project: { embedding: 0, score: { $meta: "vectorSearchScore" } } },
+        ])
+        .toArray();
+
+      return docs.map((d) => ({
+        id: d.chunkId as string,
+        docId: d.docId as string,
+        text: d.text as string,
+        metadata: d.metadata as Record<string, unknown>,
+        tenantId: d.tenantId as string,
+        score: d.score as number,
+      }));
+    },
+
+    async deleteDocument(docId: string, scope: StoreScope): Promise<void> {
+      const tenantId = requireTenant(scope);
+      const col = await internals.getCollection();
+      await col.deleteMany({ tenantId, docId });
+    },
+
+    close: internals.close,
+  };
+}
+
+function isNamespaceNotFound(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    ((err as { code?: unknown }).code === 26 ||
+      (err as { codeName?: unknown }).codeName === "NamespaceNotFound")
+  );
+}
+
+/** The database named in a connection string, e.g. "app" in "mongodb+srv://host/app?x=1". */
+export function dbFromUri(uri: string): string | undefined {
+  const match = /^mongodb(?:\+srv)?:\/\/[^/]+\/([^?]+)/.exec(uri);
+  return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+/** A next step for the connection errors people hit most often. */
+export function connectHint(err: unknown): string {
+  const message = String((err as Error)?.message ?? err);
+  if (/ENOTFOUND|querySrv/i.test(message)) {
+    return " (the cluster address was not found: copy the full connection string from Atlas > Connect > Drivers)";
+  }
+  if (/auth|bad auth|authentication/i.test(message)) {
+    return " (check the database user and password; special characters in the password must be URL-encoded)";
+  }
+  if (/timed out|Server selection|ETIMEDOUT|ECONNREFUSED/i.test(message)) {
+    return " (is your current IP address in the Atlas Network Access list?)";
+  }
+  return "";
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * A vector store backed by MongoDB Atlas Vector Search. It creates the
+ * collection and the search index for you on first use.
+ *
+ * @example
+ * const store = mongoStore({ uri: process.env.MONGODB_URI, collection: "knowledge" });
+ */
+export function mongoStore(opts: MongoStoreOptions): MongoVectorStore {
+  if (!opts.collection) throw new Error("mongoStore needs a collection name.");
+  if (!opts.client && !opts.uri) {
+    throw new Error("mongoStore needs a uri (e.g. process.env.MONGODB_URI) or a client.");
+  }
+
+  const ownsClient = !opts.client;
+  // The driver reports "test" when the URI names no database, so read it ourselves.
+  const dbName = opts.db ?? (opts.uri ? dbFromUri(opts.uri) : undefined) ?? "ragline";
+  const client = opts.client ?? new MongoClient(opts.uri as string);
+  let connected: Promise<MongoClient> | undefined;
+
+  async function db() {
+    connected ??= client.connect().catch((err: unknown) => {
+      connected = undefined;
+      // Driver errors do not include the password, but keep the URI out entirely.
+      throw new Error(
+        `Could not connect to MongoDB: ${(err as Error).message}${connectHint(err)}`,
+      );
+    });
+    return (await connected).db(dbName);
+  }
+
+  return createMongoStore(
+    {
+      async getCollection() {
+        return (await db()).collection<MongoChunkDocument>(opts.collection);
+      },
+      async createCollection() {
+        try {
+          await (await db()).createCollection(opts.collection);
+        } catch (err) {
+          // 48 = NamespaceExists: someone already created it, which is fine.
+          if ((err as { code?: unknown }).code !== 48) throw err;
+        }
+      },
+      async close() {
+        if (ownsClient && connected) await client.close();
+        connected = undefined;
+      },
+    },
+    opts,
+  );
+}

@@ -1,4 +1,5 @@
 import type { Chunk, SearchResult, StoreScope, VectorStore } from "../types";
+import { requireTenant } from "./scope";
 
 function cosineSimilarity(a: number[], b: number[]): number {
   let dot = 0;
@@ -11,14 +12,6 @@ function cosineSimilarity(a: number[], b: number[]): number {
   }
   if (normA === 0 || normB === 0) return 0;
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-}
-
-function requireTenant(scope: StoreScope | undefined): string {
-  const tenantId = scope?.tenantId;
-  if (typeof tenantId !== "string" || !tenantId) {
-    throw new Error("Store call is missing a tenantId; every operation must be scoped.");
-  }
-  return tenantId;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { createChunker } from "./chunker";
-import { createTextLoader } from "./loaders/text";
+import { createFileLoader } from "./loaders/files";
 import { buildMessages } from "./prompt";
 import type {
   Chunk,
@@ -10,6 +10,8 @@ import type {
   LLM,
   Loader,
   LoadedDoc,
+  LoadResult,
+  SkippedFile,
   QueryAnswer,
   SearchResult,
   StreamingAnswer,
@@ -19,8 +21,16 @@ import type {
 export * from "./types";
 export { createChunker } from "./chunker";
 export type { ChunkerOptions } from "./chunker";
-export { createTextLoader } from "./loaders/text";
-export type { TextLoaderOptions } from "./loaders/text";
+export { createFileLoader } from "./loaders/files";
+export type { FileLoaderOptions } from "./loaders/files";
+export {
+  defaultParsers,
+  parseMarkdown,
+  parsePdf,
+  parseText,
+  SkipFileError,
+} from "./loaders/parsers";
+export type { FileParser, ParsedFile } from "./loaders/parsers";
 export { buildMessages, SYSTEM_PROMPT } from "./prompt";
 
 /** The tenant used when `RAGConfig.tenantId` is not set. */
@@ -41,7 +51,7 @@ export interface RAGConfig {
   chunker?: Chunker;
   /**
    * Reads a file or folder into documents.
-   * @default createTextLoader() // .txt, .md, .markdown, subfolders included
+   * @default createFileLoader() // .txt, .md, .markdown, .pdf, subfolders included
    */
   loader?: Loader;
   /**
@@ -90,6 +100,8 @@ export interface QueryOptions {
 export interface IngestResult {
   /** Number of documents loaded. */
   documents: number;
+  /** Files found but not loaded, with the reason (too large, scanned PDF...). */
+  skipped: SkippedFile[];
   /** Number of chunks embedded and stored. */
   chunks: number;
 }
@@ -136,7 +148,7 @@ function hashText(text: string): string {
  */
 export function createRAG(config: RAGConfig): RAG {
   const chunker = config.chunker ?? createChunker();
-  const loader = config.loader ?? createTextLoader();
+  const loader = config.loader ?? createFileLoader();
   const defaultTopK = config.topK ?? 4;
   const batchSize = config.embedBatchSize ?? 96;
   const tenantId = config.tenantId ?? DEFAULT_TENANT;
@@ -160,7 +172,7 @@ export function createRAG(config: RAGConfig): RAG {
     return out;
   }
 
-  async function resolveDocs(source: IngestSource): Promise<LoadedDoc[]> {
+  async function resolveDocs(source: IngestSource): Promise<LoadResult> {
     if (typeof source === "string") {
       try {
         await stat(source);
@@ -174,13 +186,12 @@ export function createRAG(config: RAGConfig): RAG {
     if (typeof source.text !== "string") {
       throw new Error("ingest() expects a path or { text: string }.");
     }
-    return [
-      {
-        docId: source.docId ?? `text-${hashText(source.text)}`,
-        text: source.text,
-        metadata: source.metadata,
-      },
-    ];
+    const doc: LoadedDoc = {
+      docId: source.docId ?? `text-${hashText(source.text)}`,
+      text: source.text,
+      metadata: source.metadata,
+    };
+    return { docs: [doc], skipped: [] };
   }
 
   async function retrieve(question: string, topK: number): Promise<SearchResult[]> {
@@ -204,17 +215,25 @@ export function createRAG(config: RAGConfig): RAG {
 
   return {
     async ingest(source: IngestSource): Promise<IngestResult> {
-      const docs = await resolveDocs(source);
+      const { docs, skipped } = await resolveDocs(source);
 
+      // Each section (e.g. a PDF page) is chunked on its own, so a chunk never
+      // spans two pages and carries its section's metadata.
       const perDoc = docs.map((doc) => ({
         doc,
-        chunks: chunker.chunk(doc.text).map((text, i): Chunk => ({
-          id: `${doc.docId}#${i}`,
-          docId: doc.docId,
-          text,
-          metadata: { ...doc.metadata, chunkIndex: i },
-          tenantId,
-        })),
+        chunks: (doc.sections ?? [{ text: doc.text }])
+          .flatMap((section) =>
+            chunker
+              .chunk(section.text)
+              .map((text) => ({ text, extra: section.metadata })),
+          )
+          .map(({ text, extra }, i): Chunk => ({
+            id: `${doc.docId}#${i}`,
+            docId: doc.docId,
+            text,
+            metadata: { ...doc.metadata, ...extra, chunkIndex: i },
+            tenantId,
+          })),
       }));
 
       const all = perDoc.flatMap((d) => d.chunks);
@@ -230,7 +249,7 @@ export function createRAG(config: RAGConfig): RAG {
         if (chunks.length > 0) await config.store.add(chunks);
       }
 
-      return { documents: docs.length, chunks: all.length };
+      return { documents: docs.length, chunks: all.length, skipped };
     },
 
     query: query as RAG["query"],

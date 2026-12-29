@@ -21,6 +21,8 @@
     "vector-search",
     "openai",
     "ollama",
+    "ai-sdk",
+    "vercel-ai-sdk",
     "mongodb",
     "typescript"
   ],
@@ -60,6 +62,16 @@
       "require": {
         "types": "./dist/ollama.d.cts",
         "default": "./dist/ollama.cjs"
+      }
+    },
+    "./ai-sdk": {
+      "import": {
+        "types": "./dist/ai-sdk.d.ts",
+        "default": "./dist/ai-sdk.js"
+      },
+      "require": {
+        "types": "./dist/ai-sdk.d.cts",
+        "default": "./dist/ai-sdk.cjs"
       }
     },
     "./memory": {
@@ -106,10 +118,14 @@
   },
   "packageManager": "pnpm@12.31.0",
   "peerDependencies": {
+    "ai": "^5.0.0 || ^6.0.0 || ^7.0.0",
     "mongodb": "^6.10.0 || ^7.0.0 || ^8.0.0",
     "unpdf": "^3.0.0"
   },
   "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
     "mongodb": {
       "optional": true
     },
@@ -121,6 +137,7 @@
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.8",
     "@vitest/coverage-v8": "5.1.2",
+    "ai": "7.1.20",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "globals": "17.15.1",
@@ -131,7 +148,8 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
     "unpdf": "3.1.0",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
   },
   "publishConfig": {
     "access": "public"

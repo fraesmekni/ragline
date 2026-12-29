@@ -5,6 +5,7 @@ export default defineConfig({
     "src/index.ts",
     "src/openai.ts",
     "src/ollama.ts",
+    "src/ai-sdk.ts",
     "src/memory.ts",
     "src/mongodb.ts",
   ],

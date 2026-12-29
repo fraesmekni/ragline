@@ -42,10 +42,12 @@ async function run(label, core, memory, providers) {
 await run("esm", await import("../dist/index.js"), await import("../dist/memory.js"), {
   openAI: (await import("../dist/openai.js")).openAI,
   ollama: (await import("../dist/ollama.js")).ollama,
+  aiSdk: (await import("../dist/ai-sdk.js")).aiSdk,
 });
 
 const load = createRequire(import.meta.url);
 await run("cjs", load("../dist/index.cjs"), load("../dist/memory.cjs"), {
   openAI: load("../dist/openai.cjs").openAI,
   ollama: load("../dist/ollama.cjs").ollama,
+  aiSdk: load("../dist/ai-sdk.cjs").aiSdk,
 });

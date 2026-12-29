@@ -44,14 +44,14 @@ Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). To use Op
 
 No database yet? Use the in-memory store to try things out: `import { memoryStore } from "@faresmekni/ragline/memory"`.
 
-No API key? Use free local models with [Ollama](#local-models-with-ollama).
+No API key? Use free local models with [Ollama](#local-models-with-ollama). Using another provider? Ragline accepts any [Vercel AI SDK](#any-model-with-the-vercel-ai-sdk) model.
 
 ## Why Ragline
 
 Most RAG tooling is Python-first, and the JavaScript options are large frameworks. Ragline does one job, retrieval-augmented generation, with a small API and production defaults:
 
 - **MongoDB Atlas is a first-class store.** A MERN app can add RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
-- **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI is two lines.
+- **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI, or to [any AI SDK model](#any-model-with-the-vercel-ai-sdk) such as Claude or Gemini, is two lines.
 - **Built for real chats.** [Follow-up questions](#follow-up-questions), [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
 - **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
 - **Safe by default.** Tenant isolation enforced in the store, retrieved text kept out of the system prompt, cost and rate limits on every pipeline, secrets masked in errors.
@@ -209,6 +209,28 @@ If the model crashes on the GPU (a common graphics driver problem on Windows), R
 
 Each embedding model makes vectors of its own size, so use one collection per embedding model.
 
+## Any model with the Vercel AI SDK
+
+Already using the [Vercel AI SDK](https://ai-sdk.dev)? Pass its models straight to Ragline: Anthropic, Google, Mistral, Amazon Bedrock, Azure, Groq, and every other AI SDK provider.
+
+```bash
+npm install ai @ai-sdk/openai @ai-sdk/anthropic
+```
+
+```ts
+import { openai } from "@ai-sdk/openai";
+import { anthropic } from "@ai-sdk/anthropic";
+import { aiSdk } from "@faresmekni/ragline/ai-sdk";
+
+const rag = createRAG({
+  embedder: aiSdk.embedder(openai.embedding("text-embedding-3-small")),
+  store: mongoStore({ uri: process.env.MONGODB_URI, collection: "knowledge" }),
+  llm: aiSdk.chat(anthropic("claude-sonnet-5-6")),
+});
+```
+
+Each provider reads its own API key from the environment, as usual with the AI SDK. `aiSdk.chat()` takes `maxOutputTokens` (default 1024), `temperature`, `maxRetries`, `headers` and `providerOptions`; `aiSdk.embedder()` takes `dimensions`. Works with AI SDK 5, 6 and 7.
+
 ## Follow-up questions
 
 Pass the conversation so far as `history`, so questions like "how much is it?" work. Ragline rewrites the follow-up into a standalone question before searching (one short extra LLM call), and the answer sees the conversation.
@@ -333,7 +355,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.2: OpenAI and Ollama providers, MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

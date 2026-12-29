@@ -1,7 +1,14 @@
 {
   "$schema": "https://typedoc.org/schema.json",
   "name": "ragline",
-  "entryPoints": ["src/index.ts", "src/openai.ts", "src/memory.ts", "src/mongodb.ts"],
+  "entryPoints": [
+    "src/index.ts",
+    "src/openai.ts",
+    "src/ollama.ts",
+    "src/ai-sdk.ts",
+    "src/memory.ts",
+    "src/mongodb.ts"
+  ],
   "out": "docs-api",
   "readme": "README.md",
   "excludePrivate": true,

@@ -1,5 +1,5 @@
 import { MongoClient } from "mongodb";
-import type { Collection, Document } from "mongodb";
+import type { Collection, Document, SearchIndexDescription } from "mongodb";
 import type {
   Chunk,
   DocumentInfo,
@@ -53,10 +53,10 @@ export interface MongoStoreOptions {
    */
   textAnalyzer?: string;
   /**
-   * Create the collection and the vector search index automatically when they
-   * do not exist, and wait until the index is ready. Turn it off if your app's
-   * database user may not create indexes, and run `ensureIndex()` from a setup
-   * script instead.
+   * Create the collection and the search indexes automatically when they do
+   * not exist, and wait until they are ready. Turn it off if your app's
+   * database user may not create indexes, and run `ensureIndex()` (and
+   * `ensureSearchIndex()` for hybrid search) from a setup script instead.
    * @default true
    */
   autoCreateIndex?: boolean;
@@ -80,6 +80,22 @@ export interface MongoStoreOptions {
   indexTimeoutMs?: number;
 }
 
+/**
+ * Atlas caps search indexes (vector and text together) per cluster tier: 3 on
+ * free M0 clusters. Turns that refusal into an error that says what to do.
+ */
+export function explainIndexLimit(err: unknown, name: string): unknown {
+  const message = err instanceof Error ? err.message : String(err);
+  if (!/maximum number of (FTS|search) indexes/i.test(message)) return err;
+  return new Error(
+    `Atlas refused to create the search index "${name}": this cluster has reached ` +
+      `its search index limit (3 on free M0 clusters, vector and text indexes ` +
+      `together). Delete unused search indexes in Atlas, or use a larger cluster. ` +
+      `Deleted indexes can take a minute to free their slot.`,
+    { cause: err },
+  );
+}
+
 /** A vector store backed by MongoDB Atlas Vector Search. */
 export interface MongoVectorStore extends VectorStore {
   /**
@@ -87,6 +103,11 @@ export interface MongoVectorStore extends VectorStore {
    * then waits until the index can be queried. Safe to call many times.
    */
   ensureIndex(dimensions: number): Promise<void>;
+  /**
+   * Creates the Atlas Search index used by hybrid search if it is missing, or
+   * adds new filter fields to it, then waits until it can be queried.
+   */
+  ensureSearchIndex(): Promise<void>;
   /** Full-text search for hybrid queries: chunks that contain every word of `text`. */
   keywordSearch(
     text: string,
@@ -296,6 +317,18 @@ export function createMongoStore(
     }
   }
 
+  /** Creates a search index, explaining the free-tier limit if Atlas refuses. */
+  async function createIndex(
+    col: ChunkCollection,
+    desc: SearchIndexDescription,
+  ): Promise<void> {
+    try {
+      await col.createSearchIndex(desc);
+    } catch (err) {
+      throw explainIndexLimit(err, desc.name ?? "");
+    }
+  }
+
   async function findSearchIndex(
     col: ChunkCollection,
     name: string,
@@ -351,7 +384,7 @@ export function createMongoStore(
       }
     } else {
       await internals.createCollection();
-      await col.createSearchIndex({
+      await createIndex(col, {
         name: searchIndexName,
         type: "search",
         definition: searchIndexDefinition(filterFields, analyzer),
@@ -415,7 +448,7 @@ export function createMongoStore(
       }
     } else {
       await internals.createCollection();
-      await col.createSearchIndex({
+      await createIndex(col, {
         name: indexName,
         type: "vectorSearch",
         definition: vectorIndexDefinition(dimensions, similarity, filterFields),
@@ -452,6 +485,7 @@ export function createMongoStore(
 
   return {
     ensureIndex: ensureOnce,
+    ensureSearchIndex: ensureSearchOnce,
 
     async add(chunks: Chunk[]): Promise<void> {
       if (chunks.length === 0) return;

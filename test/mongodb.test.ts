@@ -4,6 +4,7 @@ import {
   connectHint,
   createMongoStore,
   dbFromUri,
+  explainIndexLimit,
   mongoStore,
   sanitizeMetadata,
   searchIndexDefinition,
@@ -24,6 +25,8 @@ function fakeAtlas(
     existingIndex?: Document;
     filterFields?: string[];
     similarity?: "cosine" | "dotProduct" | "euclidean";
+    /** Search indexes the fake cluster allows, like the 3 of a free M0 cluster. */
+    indexLimit?: number;
   } = {},
 ) {
   const docs: MongoChunkDocument[] = [];
@@ -165,6 +168,11 @@ function fakeAtlas(
       polls = 0;
     },
     async createSearchIndex(desc: Document) {
+      if (indexes.length >= (opts.indexLimit ?? Infinity)) {
+        throw new Error(
+          "The maximum number of FTS indexes has been reached for this instance size.",
+        );
+      }
       indexes.push({
         name: desc.name,
         queryable: false,
@@ -569,6 +577,24 @@ describe("mongoStore hybrid search (with a fake Atlas)", () => {
       metadata: { kind: "boot" },
     }),
   ];
+
+  it("creates the search index on demand with ensureSearchIndex()", async () => {
+    const { store, indexes } = fakeAtlas({ readyAfterPolls: 2 });
+    await store.ensureSearchIndex();
+    await store.ensureSearchIndex(); // safe to call again
+    expect(indexes.map((i) => i.name)).toEqual(["ragline_search_index"]);
+    expect(indexes[0].queryable).toBe(true);
+  });
+
+  it("explains the free-tier search index limit", async () => {
+    const { store } = fakeAtlas({ indexLimit: 1 });
+    await store.add(products);
+    await expect(store.keywordSearch("tent", [1, 0], 5, t1)).rejects.toThrow(
+      /ragline_search_index.*search index limit \(3 on free M0/,
+    );
+    const other = new Error("boom");
+    expect(explainIndexLimit(other, "x")).toBe(other);
+  });
 
   it("creates the Atlas Search index on first use, then finds every word", async () => {
     const { store, indexes, pipelines } = fakeAtlas({ readyAfterPolls: 2 });

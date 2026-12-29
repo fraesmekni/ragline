@@ -328,7 +328,7 @@ Each built-in store uses its own full-text search, with no extra setup:
 | MongoDB  | Atlas Search. Ragline creates a search index on the first hybrid query. Set the language with `textAnalyzer` (default `"lucene.english"`). |
 | Memory   | A simple tokenizer, for tests and demos.                                                                                                   |
 
-On a free Atlas cluster (M0), you can have 3 search indexes in total, and each collection uses 2 with hybrid search (vector and text).
+On a free Atlas cluster (M0), you can have 3 search indexes in total, and each collection uses 2 with hybrid search (vector and text). With `autoCreateIndex: false`, run `await store.ensureSearchIndex()` once from your setup script, next to `ensureIndex()`.
 
 ## Managing documents
 

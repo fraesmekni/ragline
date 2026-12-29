@@ -47,18 +47,22 @@ const STOP_WORDS = new Set(
   ).split(" "),
 );
 
-/** One word, lowercased, with a plural "s" removed, so "Tents" matches "tent". */
-function normalize(word: string): string {
-  const w = word.toLowerCase();
+/** One word with a plural "s" removed, so "tents" matches "tent". */
+function normalize(w: string): string {
   return w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w;
 }
 
 /**
- * The searchable words of a text: letters and digits, so "TNT-TRL3" gives
- * "tnt" and "trl3". Used by the in-memory store's keyword search.
+ * The meaningful words of a text, lowercased: letters and digits, so
+ * "TNT-TRL3" gives "tnt" and "trl3", without common words such as "the".
  */
-export function keywordTerms(text: string): string[] {
+export function keywordWords(text: string): string[] {
   return (text.match(/[\p{L}\p{N}]+/gu) ?? [])
-    .filter((w) => !STOP_WORDS.has(w.toLowerCase()))
-    .map(normalize);
+    .map((w) => w.toLowerCase())
+    .filter((w) => !STOP_WORDS.has(w));
+}
+
+/** The searchable terms of a text, for the in-memory store: words without a plural "s". */
+export function keywordTerms(text: string): string[] {
+  return keywordWords(text).map(normalize);
 }

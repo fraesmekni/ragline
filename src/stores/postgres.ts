@@ -70,6 +70,14 @@ export interface PostgresVectorStore extends VectorStore {
    * missing. Safe to call many times.
    */
   ensureTable(dimensions: number): Promise<void>;
+  /** Full-text search for hybrid queries: chunks that contain every word of `text`. */
+  keywordSearch(
+    text: string,
+    embedding: number[],
+    topK: number,
+    scope: StoreScope,
+    options?: SearchOptions,
+  ): Promise<SearchResult[]>;
   /** Lists the stored documents of one tenant, sorted by `docId`, with chunk counts. */
   listDocuments(scope: StoreScope): Promise<DocumentInfo[]>;
   /** Closes the connection pool, if this store opened it (not a `pool` you passed in). */

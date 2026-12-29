@@ -83,6 +83,14 @@ describe.skipIf(!connectionString)("postgresStore against a real database", () =
     const other = createRAG({ embedder, llm, store, tenantId: "other" });
     expect(await other.listDocuments()).toEqual([]);
 
+    // Hybrid search: the exact word "fish" is found by the keyword search.
+    const hybrid = await rag.query("fish", { hybrid: true });
+    expect(hybrid.sources[0]).toMatchObject({ docId: "fish", keywordMatch: true });
+    const noWords = await store.keywordSearch("dog fish", [1, 0, 0, 0], 5, {
+      tenantId: "acme",
+    });
+    expect(noWords).toEqual([]);
+
     await rag.deleteDocument("dogs");
     expect((await rag.listDocuments()).map((d) => d.docId)).toEqual(["cats", "fish"]);
   });

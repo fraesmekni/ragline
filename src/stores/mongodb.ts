@@ -9,6 +9,7 @@ import type {
   VectorStore,
 } from "../types";
 import { redactSecrets } from "../errors";
+import { keywordWords } from "../hybrid";
 import { requireTenant } from "./scope";
 
 /** How Atlas compares vectors. OpenAI embeddings are normalized, so cosine and dotProduct agree. */
@@ -39,6 +40,18 @@ export interface MongoStoreOptions {
    * @default "cosine"
    */
   similarity?: VectorSimilarity;
+  /**
+   * Name of the Atlas Search index used by hybrid search. It is created on
+   * the first hybrid query.
+   * @default "ragline_search_index"
+   */
+  searchIndexName?: string;
+  /**
+   * Atlas Search analyzer for the chunk text in hybrid search, i.e. how words
+   * are split and stemmed: "lucene.english", "lucene.french", "lucene.standard"...
+   * @default "lucene.english"
+   */
+  textAnalyzer?: string;
   /**
    * Create the collection and the vector search index automatically when they
    * do not exist, and wait until the index is ready. Turn it off if your app's
@@ -74,6 +87,14 @@ export interface MongoVectorStore extends VectorStore {
    * then waits until the index can be queried. Safe to call many times.
    */
   ensureIndex(dimensions: number): Promise<void>;
+  /** Full-text search for hybrid queries: chunks that contain every word of `text`. */
+  keywordSearch(
+    text: string,
+    embedding: number[],
+    topK: number,
+    scope: StoreScope,
+    options?: SearchOptions,
+  ): Promise<SearchResult[]>;
   /** Lists the stored documents of one tenant, sorted by `docId`, with chunk counts. */
   listDocuments(scope: StoreScope): Promise<DocumentInfo[]>;
   /** Closes the connection, if this store opened it (not a `client` you passed in). */
@@ -113,6 +134,60 @@ export function vectorIndexDefinition(
     ],
   };
 }
+
+/**
+ * The Atlas Search index definition used by hybrid search: full-text on the
+ * chunk text, plus the tenant and filter fields. Exported so you can also
+ * create the index by hand.
+ */
+export function searchIndexDefinition(
+  filterFields: string[] = [],
+  analyzer = "lucene.english",
+): Document {
+  const filterTypes = [{ type: "token" }, { type: "number" }, { type: "boolean" }];
+  return {
+    mappings: {
+      dynamic: false,
+      fields: {
+        text: { type: "string", analyzer },
+        tenantId: { type: "token" },
+        ...(filterFields.length > 0
+          ? {
+              metadata: {
+                type: "document",
+                fields: Object.fromEntries(filterFields.map((f) => [f, filterTypes])),
+              },
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+/** Similarity of two vectors on the 0 to 1 scale Atlas Vector Search reports. */
+export function vectorScore(
+  a: number[],
+  b: number[],
+  similarity: VectorSimilarity,
+): number {
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  let distance = 0;
+  for (let i = 0; i < a.length; i++) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+    distance += (a[i] - b[i]) ** 2;
+  }
+  if (similarity === "euclidean") return 1 / (1 + Math.sqrt(distance));
+  if (similarity === "dotProduct") return (1 + dot) / 2;
+  if (normA === 0 || normB === 0) return 0;
+  return (1 + dot / Math.sqrt(normA * normB)) / 2;
+}
+
+/** Most words one keyword search sends to Atlas. */
+const MAX_KEYWORDS = 32;
 
 function checkFilterFields(fields: string[]): string[] {
   for (const f of fields) {
@@ -205,7 +280,93 @@ export function createMongoStore(
   const perResult = opts.candidatesPerResult ?? 20;
   const timeoutMs = opts.indexTimeoutMs ?? 180_000;
   const filterFields = checkFilterFields(opts.filterFields ?? []);
+  const searchIndexName = opts.searchIndexName ?? "ragline_search_index";
+  const analyzer = opts.textAnalyzer ?? "lucene.english";
   let indexReady: Promise<void> | undefined;
+  let searchIndexReady: Promise<void> | undefined;
+
+  function checkFilterKeys(filter: SearchOptions["filter"]): void {
+    for (const key of Object.keys(filter ?? {})) {
+      if (!filterFields.includes(key)) {
+        throw new Error(
+          `Cannot filter on "${key}": Atlas only filters on indexed fields. Add it to ` +
+            `mongoStore({ filterFields: [${JSON.stringify(key)}] }).`,
+        );
+      }
+    }
+  }
+
+  async function findSearchIndex(
+    col: ChunkCollection,
+    name: string,
+  ): Promise<Document | undefined> {
+    try {
+      const found = await col.listSearchIndexes(name).toArray();
+      return found[0];
+    } catch (err) {
+      if (isNamespaceNotFound(err)) return undefined;
+      throw err;
+    }
+  }
+
+  /** Polls until the index can be queried, and is not rebuilding. */
+  async function waitUntilReady(
+    col: ChunkCollection,
+    name: string,
+    index: Document | undefined,
+  ): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    // Atlas keeps serving the old index while it rebuilds, so wait for READY too.
+    while (!isReady(index)) {
+      if (index?.status === "FAILED") {
+        throw new Error(`Atlas reports the search index "${name}" as FAILED.`);
+      }
+      if (Date.now() > deadline) {
+        throw new Error(
+          `The search index "${name}" was not ready after ${timeoutMs} ms. ` +
+            `Check its status in Atlas, then try again.`,
+        );
+      }
+      await (internals.sleep ?? sleep)(2000);
+      index = await findSearchIndex(col, name);
+    }
+  }
+
+  /** Creates the Atlas Search index for hybrid search, or adds new filter fields to it. */
+  async function ensureSearch(): Promise<void> {
+    const col = await internals.getCollection();
+    let index = await findSearchIndex(col, searchIndexName);
+    if (index) {
+      const mapped = Object.keys(
+        (index.latestDefinition?.mappings?.fields?.metadata?.fields as
+          Document | undefined) ?? {},
+      );
+      const missing = filterFields.filter((f) => !mapped.includes(f));
+      if (missing.length > 0) {
+        await col.updateSearchIndex(
+          searchIndexName,
+          searchIndexDefinition([...new Set([...mapped, ...filterFields])], analyzer),
+        );
+        index = undefined; // wait for the rebuilt index below
+      }
+    } else {
+      await internals.createCollection();
+      await col.createSearchIndex({
+        name: searchIndexName,
+        type: "search",
+        definition: searchIndexDefinition(filterFields, analyzer),
+      });
+    }
+    await waitUntilReady(col, searchIndexName, index);
+  }
+
+  function ensureSearchOnce(): Promise<void> {
+    searchIndexReady ??= ensureSearch().catch((err: unknown) => {
+      searchIndexReady = undefined; // let a later call retry
+      throw err;
+    });
+    return searchIndexReady;
+  }
 
   async function findIndex(col: ChunkCollection): Promise<Document | undefined> {
     try {
@@ -332,14 +493,7 @@ export function createMongoStore(
       options: SearchOptions = {},
     ): Promise<SearchResult[]> {
       const tenantId = requireTenant(scope);
-      for (const key of Object.keys(options.filter ?? {})) {
-        if (!filterFields.includes(key)) {
-          throw new Error(
-            `Cannot filter on "${key}": Atlas only filters on indexed fields. Add it to ` +
-              `mongoStore({ filterFields: [${JSON.stringify(key)}] }).`,
-          );
-        }
-      }
+      checkFilterKeys(options.filter);
       if (autoCreate) await ensureOnce(embedding.length);
       const col = await internals.getCollection();
       const docs = await col
@@ -365,6 +519,55 @@ export function createMongoStore(
         metadata: d.metadata as Record<string, unknown>,
         tenantId: d.tenantId as string,
         score: d.score as number,
+      }));
+    },
+
+    async keywordSearch(
+      text: string,
+      embedding: number[],
+      topK: number,
+      scope: StoreScope,
+      options: SearchOptions = {},
+    ): Promise<SearchResult[]> {
+      const tenantId = requireTenant(scope);
+      checkFilterKeys(options.filter);
+      const words = [...new Set(keywordWords(text))].slice(0, MAX_KEYWORDS);
+      if (words.length === 0) return [];
+      if (autoCreate) await ensureSearchOnce();
+      const col = await internals.getCollection();
+      const docs = await col
+        .aggregate([
+          {
+            $search: {
+              index: searchIndexName,
+              compound: {
+                // One clause per word: a chunk must contain every word.
+                must: words.map((query) => ({ text: { query, path: "text" } })),
+                filter: [
+                  { equals: { path: "tenantId", value: tenantId } },
+                  ...Object.entries(options.filter ?? {}).map(([key, value]) => ({
+                    in: {
+                      path: `metadata.${key}`,
+                      value: Array.isArray(value) ? value : [value],
+                    },
+                  })),
+                ],
+              },
+            },
+          },
+          { $limit: topK },
+          { $project: { _id: 0, createdAt: 0, updatedAt: 0, contentHash: 0 } },
+        ])
+        .toArray();
+      return docs.map((d) => ({
+        id: d.chunkId as string,
+        docId: d.docId as string,
+        text: d.text as string,
+        metadata: d.metadata as Record<string, unknown>,
+        tenantId: d.tenantId as string,
+        score: Array.isArray(d.embedding)
+          ? vectorScore(embedding, d.embedding as number[], similarity)
+          : 0,
       }));
     },
 

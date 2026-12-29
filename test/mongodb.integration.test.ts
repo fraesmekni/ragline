@@ -179,3 +179,72 @@ describe.skipIf(!uri)("mongoStore filters against Atlas", () => {
     expect((await rag.listDocuments()).map((d) => d.docId)).toEqual(["cat", "catfish"]);
   });
 });
+
+describe.skipIf(!uri)("mongoStore hybrid search against Atlas", () => {
+  const db = "ragline_test";
+  const collection = `chunks_${randomBytes(4).toString("hex")}`;
+  // Only the Atlas Search index: free clusters allow 3 search indexes in total.
+  const store = mongoStore({
+    uri,
+    db,
+    collection,
+    autoCreateIndex: false,
+    filterFields: ["kind"],
+  });
+
+  afterAll(async () => {
+    await store.close();
+    const client = new MongoClient(uri as string);
+    try {
+      await client.db(db).collection(collection).drop();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("creates the search index and finds chunks with every word", async () => {
+    const chunk = (docId: string, text: string, kind: string, embedding: number[]) => ({
+      id: `${docId}#0`,
+      docId,
+      text,
+      embedding,
+      metadata: { kind },
+      tenantId: "acme",
+    });
+    await store.add([
+      chunk("alp2", "Alpine 2 Tent, SKU TNT-ALP2, rated to -20 C.", "tent", [1, 0, 0, 0]),
+      chunk(
+        "trl3",
+        "Trailhead 3 Tent, SKU TNT-TRL3, three seasons.",
+        "tent",
+        [0.9, 0.1, 0, 0],
+      ),
+      chunk("boot", "Ridge hiking boots, SKU BOT-RDG, waterproof.", "boot", [0, 1, 0, 0]),
+      {
+        ...chunk("trl3", "Trailhead 3 Tent, SKU TNT-TRL3.", "tent", [1, 0, 0, 0]),
+        tenantId: "other",
+      },
+    ]);
+
+    const scope = { tenantId: "acme" };
+    const kw = async (text: string, filter?: Record<string, string>) =>
+      ((await store.keywordSearch?.(text, [1, 0, 0, 0], 5, scope, { filter })) ?? []).map(
+        (h) => h.docId,
+      );
+
+    // Atlas indexes new writes within a few seconds; retry briefly.
+    let code: string[] = [];
+    for (let i = 0; i < 30 && code.length === 0; i++) {
+      code = await kw("TNT-TRL3");
+      if (code.length === 0) await new Promise((r) => setTimeout(r, 2000));
+    }
+    expect(code).toEqual(["trl3"]);
+
+    expect(await kw("boot")).toEqual(["boot"]); // "boots" stemmed by lucene.english
+    expect(await kw("tent waterproof")).toEqual([]); // every word must match
+    expect((await kw("sku", { kind: "tent" })).sort()).toEqual(["alp2", "trl3"]);
+
+    const [hit] = (await store.keywordSearch?.("TNT-ALP2", [1, 0, 0, 0], 5, scope)) ?? [];
+    expect(hit.score).toBeCloseTo(1);
+  });
+});

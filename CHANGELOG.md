@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
 - PostgreSQL store (`@faresmekni/ragline/postgres`) with pgvector: Supabase, Neon, RDS or
   your own server. Creates the extension, the table and an HNSW index on first use.
   Metadata filters work on any field. Needs the `pg` package, an optional peer dependency.
+- Hybrid search: `createRAG({ hybrid: true })` or `query(q, { hybrid: true })` runs a
+  keyword search next to the vector search and merges them with Reciprocal Rank Fusion,
+  so exact words such as product codes are found. Sources found by keyword are marked
+  `keywordMatch` and kept below `minScore`. Postgres uses full-text search, MongoDB uses
+  Atlas Search (index created on first use), the memory store a simple tokenizer.
+- `VectorStore.keywordSearch()`, optional, for custom stores that support hybrid search.
 
 ## [0.2.1] - 2026-12-29
 

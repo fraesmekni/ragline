@@ -37,9 +37,14 @@ export default tseslint.config(
     },
   },
   {
-    // Examples and scripts are allowed to print.
-    files: ["examples/**", "scripts/**"],
+    // Examples, scripts and the app generator are allowed to print.
+    files: ["examples/**", "scripts/**", "packages/create-ragline-app/**"],
     rules: { "no-console": "off" },
+  },
+  {
+    // The generated app's components run in the browser.
+    files: ["packages/create-ragline-app/template/**"],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {
     // The demo's chat page runs in the browser.

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `create-ragline-app`: `npx create-ragline-app` creates a Next.js chat app with streamed
+  answers, clickable citations, file upload, hybrid search and light and dark themes. Choose
+  OpenAI, Claude, Gemini or Ollama, and PostgreSQL, MongoDB Atlas or in memory.
+- `rag.ingest({ bytes, filename })`: ingest a file from memory, such as an upload, with the
+  same parsers as files on disk. PDFs keep their page numbers. Custom loaders can support it
+  with the new optional `Loader.loadBytes()`.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

@@ -1,0 +1,40 @@
+{
+  "name": "create-ragline-app",
+  "version": "0.1.0",
+  "description": "Create a \"chat with your documents\" app with Next.js and Ragline in one command: Postgres, MongoDB or in memory, with OpenAI, Claude, Gemini or local models.",
+  "type": "module",
+  "bin": {
+    "create-ragline-app": "index.js"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "template"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "rag",
+    "nextjs",
+    "chatbot",
+    "ai",
+    "ragline",
+    "create-app",
+    "template",
+    "pgvector",
+    "mongodb",
+    "openai",
+    "claude",
+    "ollama"
+  ],
+  "author": "Fares Mekni",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fraesmekni/ragline.git",
+    "directory": "packages/create-ragline-app"
+  },
+  "homepage": "https://github.com/fraesmekni/ragline/tree/main/packages/create-ragline-app#readme",
+  "bugs": "https://github.com/fraesmekni/ragline/issues"
+}

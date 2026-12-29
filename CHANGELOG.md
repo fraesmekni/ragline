@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Added
 
 - Vercel AI SDK adapter (`@faresmekni/ragline/ai-sdk`): use any AI SDK embedding or
@@ -20,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   `keywordMatch` and kept below `minScore`. Postgres uses full-text search, MongoDB uses
   Atlas Search (index created on first use), the memory store a simple tokenizer.
 - `VectorStore.keywordSearch()`, optional, for custom stores that support hybrid search.
+- `mongoStore().ensureSearchIndex()`, to create the Atlas Search index from a setup
+  script when `autoCreateIndex` is off. Atlas's search index limit (3 on free M0
+  clusters) now gives a clear error.
 
 ## [0.2.1] - 2026-12-29
 
@@ -78,6 +83,7 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.3.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.3.0
 [0.2.1]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.1
 [0.2.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.1.0

@@ -1,7 +1,7 @@
 {
   "name": "@faresmekni/ragline",
-  "version": "0.2.1",
-  "description": "Add chat-with-your-data (RAG) to any Node app in about 10 lines. TypeScript-first, MongoDB Atlas built in, OpenAI or free local models with Ollama.",
+  "version": "0.3.0",
+  "description": "Add chat-with-your-data (RAG) to any Node app in about 10 lines. TypeScript-first, MongoDB Atlas and Postgres (pgvector) built in, hybrid search, OpenAI, any Vercel AI SDK model or free local models with Ollama.",
   "type": "module",
   "license": "MIT",
   "author": "Fares Mekni",

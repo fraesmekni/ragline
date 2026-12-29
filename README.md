@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. No Python, no framework, zero runtime dependencies.
+**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. Use OpenAI, or free local models with Ollama and no API key. No Python, no framework, zero runtime dependencies.
 
 <!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
@@ -40,7 +40,7 @@ npm install mongodb   # for the MongoDB store
 npm install unpdf     # for PDF files
 ```
 
-Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). Set `OPENAI_API_KEY` in your environment.
+Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). To use OpenAI, set `OPENAI_API_KEY` in your environment.
 
 No database yet? Use the in-memory store to try things out: `import { memoryStore } from "@faresmekni/ragline/memory"`.
 
@@ -51,10 +51,12 @@ No API key? Use free local models with [Ollama](#local-models-with-ollama).
 Most RAG tooling is Python-first, and the JavaScript options are large frameworks. Ragline does one job, retrieval-augmented generation, with a small API and production defaults:
 
 - **MongoDB Atlas is a first-class store.** A MERN app can add RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
+- **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI is two lines.
+- **Built for real chats.** [Follow-up questions](#follow-up-questions), [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
 - **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
 - **Safe by default.** Tenant isolation enforced in the store, retrieved text kept out of the system prompt, cost and rate limits on every pipeline, secrets masked in errors.
 - **Cheap to run.** Embeddings are cached, so re-ingesting unchanged documents costs nothing.
-- **Small.** About 35 KB built, no runtime dependencies. Providers are separate imports, so you only load what you use.
+- **Small.** About 50 KB built, no runtime dependencies. Providers are separate imports, so you only load what you use.
 
 ### Why not LangChain.js?
 
@@ -67,7 +69,7 @@ LangChain.js is a good choice when you need its breadth: agents, chains, and hun
 | Atlas vector index     | Created and checked for you     | Usually created by hand                                   |
 | Multi-tenant isolation | Built in, enforced in the store | Up to you                                                 |
 | Cost and rate limits   | On by default                   | Up to you                                                 |
-| Install size           | ~35 KB, no runtime dependencies | Many packages                                             |
+| Install size           | ~50 KB, no runtime dependencies | Many packages                                             |
 
 If you outgrow Ragline, every part is a plain interface (`Embedder`, `VectorStore`, `LLM`, `Loader`), so swapping in your own implementation is a few lines.
 

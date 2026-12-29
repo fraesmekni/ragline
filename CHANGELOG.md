@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-29
+
+### Changed
+
+- README: the introduction now covers v0.2 (local models with Ollama, follow-up
+  questions, filters, thresholds), and the size is updated to about 50 KB.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
@@ -54,5 +61,6 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.2.1]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.1
 [0.2.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.1.0

@@ -20,6 +20,7 @@
     "embeddings",
     "vector-search",
     "openai",
+    "ollama",
     "mongodb",
     "typescript"
   ],
@@ -49,6 +50,16 @@
       "require": {
         "types": "./dist/openai.d.cts",
         "default": "./dist/openai.cjs"
+      }
+    },
+    "./ollama": {
+      "import": {
+        "types": "./dist/ollama.d.ts",
+        "default": "./dist/ollama.js"
+      },
+      "require": {
+        "types": "./dist/ollama.d.cts",
+        "default": "./dist/ollama.cjs"
       }
     },
     "./memory": {

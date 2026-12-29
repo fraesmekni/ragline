@@ -44,6 +44,8 @@ Requires Node 20+. Works with ESM (`import`) and CommonJS (`require`). Set `OPEN
 
 No database yet? Use the in-memory store to try things out: `import { memoryStore } from "@faresmekni/ragline/memory"`.
 
+No API key? Use free local models with [Ollama](#local-models-with-ollama).
+
 ## Why Ragline
 
 Most RAG tooling is Python-first, and the JavaScript options are large frameworks. Ragline does one job, retrieval-augmented generation, with a small API and production defaults:
@@ -180,6 +182,29 @@ for await (const token of textStream) {
 }
 ```
 
+## Local models with Ollama
+
+Run everything on your own machine: free, private, and no API key. Install [Ollama](https://ollama.com/download), pull the models, and swap the providers:
+
+```bash
+ollama pull nomic-embed-text
+ollama pull llama3.2
+```
+
+```ts
+import { ollama } from "@faresmekni/ragline/ollama";
+
+const rag = createRAG({
+  embedder: ollama.embedder("nomic-embed-text"),
+  store: memoryStore(), // or mongoStore(...)
+  llm: ollama.chat("llama3.2"),
+});
+```
+
+Ollama runs at `http://localhost:11434` by default; set `OLLAMA_HOST` or pass `{ host }` for another machine. If Ollama is not running, or a model has not been pulled, the error says what to run. Pass `contextLength` to `ollama.chat()` if you retrieve many chunks or keep long conversations: Ollama cuts prompts that do not fit.
+
+Each embedding model makes vectors of its own size, so use one collection per embedding model.
+
 ## Follow-up questions
 
 Pass the conversation so far as `history`, so questions like "how much is it?" work. Ragline rewrites the follow-up into a standalone question before searching (one short extra LLM call), and the answer sees the conversation.
@@ -304,7 +329,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.1: OpenAI providers, MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, multi-tenancy, cost guards and an embedding cache. Next: more providers (Ollama, Anthropic), rerankers and hybrid search. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.2: OpenAI and Ollama providers, MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

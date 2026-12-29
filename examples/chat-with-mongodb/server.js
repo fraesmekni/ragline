@@ -2,7 +2,7 @@
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { RaglineError } from "@faresmekni/ragline";
-import { rag } from "./rag.js";
+import { PROVIDER, rag } from "./rag.js";
 
 const app = express();
 app.disable("x-powered-by");
@@ -85,5 +85,5 @@ app.post("/api/chat", async (req, res) => {
 const port = Number(process.env.PORT ?? 3000);
 const host = process.env.HOST ?? "localhost";
 app.listen(port, host, () => {
-  console.log(`Chat with your MongoDB data at http://${host}:${port}`);
+  console.log(`Chat with your MongoDB data at http://${host}:${port} (${PROVIDER})`);
 });

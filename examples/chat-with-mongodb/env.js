@@ -8,7 +8,12 @@ for (const file of [".env", "../../.env"]) {
   }
 }
 
-for (const name of ["OPENAI_API_KEY", "MONGODB_URI"]) {
+// Ollama runs locally and needs no API key.
+const required =
+  process.env.RAG_PROVIDER === "ollama"
+    ? ["MONGODB_URI"]
+    : ["OPENAI_API_KEY", "MONGODB_URI"];
+for (const name of required) {
   if (!process.env[name]) {
     console.error(`Missing ${name}. Copy .env.example to .env and fill it in.`);
     process.exit(1);

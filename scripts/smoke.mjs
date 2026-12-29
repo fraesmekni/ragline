@@ -51,3 +51,8 @@ await run("cjs", load("../dist/index.cjs"), load("../dist/memory.cjs"), {
   ollama: load("../dist/ollama.cjs").ollama,
   aiSdk: load("../dist/ai-sdk.cjs").aiSdk,
 });
+
+// Store entries load without their optional drivers being imported up front.
+assert.equal(typeof (await import("../dist/postgres.js")).postgresStore, "function");
+assert.equal(typeof load("../dist/postgres.cjs").postgresStore, "function");
+console.log("smoke stores: ok");

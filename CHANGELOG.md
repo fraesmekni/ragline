@@ -11,6 +11,9 @@ All notable changes to this project are documented here. The format follows
 - Vercel AI SDK adapter (`@faresmekni/ragline/ai-sdk`): use any AI SDK embedding or
   language model, e.g. Anthropic, Google, Mistral or Bedrock. Needs the `ai` package
   (versions 5 to 7), an optional peer dependency.
+- PostgreSQL store (`@faresmekni/ragline/postgres`) with pgvector: Supabase, Neon, RDS or
+  your own server. Creates the extension, the table and an HNSW index on first use.
+  Metadata filters work on any field. Needs the `pg` package, an optional peer dependency.
 
 ## [0.2.1] - 2026-12-29
 

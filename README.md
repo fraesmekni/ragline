@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search built in. Use OpenAI, or free local models with Ollama and no API key. No Python, no framework, zero runtime dependencies.
+**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, or free local models with Ollama and no API key. No Python, no framework, zero runtime dependencies.
 
 <!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
@@ -37,6 +37,7 @@ That's it. Ragline creates the Atlas Vector Search index for you, reads Markdown
 ```bash
 npm install @faresmekni/ragline
 npm install mongodb   # for the MongoDB store
+npm install pg        # or, for the Postgres store
 npm install unpdf     # for PDF files
 ```
 
@@ -50,7 +51,7 @@ No API key? Use free local models with [Ollama](#local-models-with-ollama). Usin
 
 Most RAG tooling is Python-first, and the JavaScript options are large frameworks. Ragline does one job, retrieval-augmented generation, with a small API and production defaults:
 
-- **MongoDB Atlas is a first-class store.** A MERN app can add RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
+- **Your database, not a new one.** MongoDB Atlas and PostgreSQL (pgvector, including Supabase and Neon) are built in, so your app adds RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
 - **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI, or to [any AI SDK model](#any-model-with-the-vercel-ai-sdk) such as Claude or Gemini, is two lines.
 - **Built for real chats.** [Follow-up questions](#follow-up-questions), [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
 - **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
@@ -66,7 +67,7 @@ LangChain.js is a good choice when you need its breadth: agents, chains, and hun
 | ---------------------- | ------------------------------- | --------------------------------------------------------- |
 | Scope                  | RAG only                        | Agents, chains, tools, RAG, and more                      |
 | Setup                  | One function, `createRAG()`     | Compose loaders, splitters, stores, retrievers and chains |
-| Atlas vector index     | Created and checked for you     | Usually created by hand                                   |
+| Vector index           | Created and checked for you     | Usually created by hand                                   |
 | Multi-tenant isolation | Built in, enforced in the store | Up to you                                                 |
 | Cost and rate limits   | On by default                   | Up to you                                                 |
 | Install size           | ~50 KB, no runtime dependencies | Many packages                                             |
@@ -156,6 +157,32 @@ Each chunk is one document:
 If your app's database user may not create indexes, set `autoCreateIndex: false` and run `await store.ensureIndex(1536)` once from a setup script with an admin user. To create the index by hand instead, `vectorIndexDefinition(1536)` gives you the exact JSON for the Atlas UI.
 
 Atlas only accepts connections from IP addresses in your project's **Network Access** list. Add your own IP, not `0.0.0.0/0`.
+
+## PostgreSQL (pgvector)
+
+Use the Postgres you already have: Supabase, Neon, AWS RDS, or your own server. Ragline enables the pgvector extension, creates the table and an HNSW index on first use.
+
+```bash
+npm install pg
+```
+
+```ts
+import { postgresStore } from "@faresmekni/ragline/postgres";
+
+const rag = createRAG({
+  embedder: openAI.embedder("text-embedding-3-small"),
+  store: postgresStore({ connectionString: process.env.DATABASE_URL }),
+  llm: openAI.chat("gpt-4o-mini"),
+});
+```
+
+Already have a `pg.Pool`? Pass it instead: `postgresStore({ pool })`. Options: `table` (default `ragline_chunks`), `schema` (default `public`), `similarity` (`cosine`, `dotProduct` or `euclidean`) and `ssl`, passed to `pg`.
+
+Each chunk is one row, with the tenant and chunk id as primary key and `metadata` as `jsonb`. Metadata filters work on any field, with no setup: they use a GIN index. Scores use the same 0 to 1 scale as Atlas, so one `minScore` works with both stores.
+
+If your app's database user may not create tables, set `autoCreate: false` and run `await store.ensureTable(1536)` once from a setup script. `tableDefinitionSql(1536)` gives you the exact SQL to run yourself.
+
+On **Supabase**, copy the **Session pooler** connection string (Connect > Connection string): the direct connection needs IPv6, which many networks lack. Embeddings over 2,000 dimensions are searched without an HNSW index, which is exact but slower on large tables.
 
 ## Raw text
 
@@ -355,7 +382,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas, Postgres (unreleased) and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

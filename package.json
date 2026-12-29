@@ -24,6 +24,9 @@
     "ai-sdk",
     "vercel-ai-sdk",
     "mongodb",
+    "postgres",
+    "pgvector",
+    "supabase",
     "typescript"
   ],
   "files": [
@@ -94,6 +97,16 @@
         "default": "./dist/mongodb.cjs"
       }
     },
+    "./postgres": {
+      "import": {
+        "types": "./dist/postgres.d.ts",
+        "default": "./dist/postgres.js"
+      },
+      "require": {
+        "types": "./dist/postgres.d.cts",
+        "default": "./dist/postgres.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -120,6 +133,7 @@
   "peerDependencies": {
     "ai": "^5.0.0 || ^6.0.0 || ^7.0.0",
     "mongodb": "^6.10.0 || ^7.0.0 || ^8.0.0",
+    "pg": "^8.11.0",
     "unpdf": "^3.0.0"
   },
   "peerDependenciesMeta": {
@@ -129,19 +143,26 @@
     "mongodb": {
       "optional": true
     },
+    "pg": {
+      "optional": true
+    },
     "unpdf": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
+    "@electric-sql/pglite-pgvector": "0.2.0",
     "@eslint/js": "10.0.1",
     "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
     "ai": "7.1.20",
     "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "globals": "17.15.1",
     "mongodb": "7.10.1",
+    "pg": "8.23.1",
     "prettier": "3.10.3",
     "tsup": "8.5.1",
     "typedoc": "^0.28.20",

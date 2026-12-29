@@ -34,6 +34,23 @@ export interface OllamaOptions {
    * @default Ollama's own default (5 minutes)
    */
   keepAlive?: string;
+  /**
+   * Set to `false` to run the model on the CPU only. Slower, but avoids
+   * graphics driver problems.
+   * @default true (Ollama uses the GPU when it can)
+   */
+  gpu?: boolean;
+  /**
+   * When the model crashes on the GPU (a common graphics driver problem on
+   * Windows), retry on the CPU and keep using the CPU from then on.
+   * @default true
+   */
+  cpuFallback?: boolean;
+  /**
+   * Called once when the CPU fallback kicks in.
+   * @default a one-line console.warn
+   */
+  onCpuFallback?: (error: Error) => void;
   /** Overridable for tests. */
   fetch?: typeof fetch;
 }
@@ -59,6 +76,18 @@ interface Connection {
   headers: Record<string, string>;
   retry: RetryOptions;
   keepAlive?: string;
+  /** Becomes true after a GPU crash, so later requests go straight to the CPU. */
+  cpu: boolean;
+  cpuFallback: boolean;
+  onCpuFallback: (error: Error) => void;
+}
+
+function warnCpuFallback(error: Error): void {
+  // eslint-disable-next-line no-console -- the one warning, replaceable with onCpuFallback
+  console.warn(
+    `[ragline] Ollama crashed on the GPU (${error.message}). Switched to the CPU: ` +
+      "slower, but it works. Updating Ollama and your graphics driver may fix the GPU.",
+  );
 }
 
 /** Accepts "localhost:11434" or "0.0.0.0:11434" too, as `OLLAMA_HOST` often holds. */
@@ -74,6 +103,9 @@ function connect(opts: OllamaOptions): Connection {
     host: normalizeHost(opts.host ?? process.env.OLLAMA_HOST ?? DEFAULT_HOST),
     headers: opts.headers ?? {},
     keepAlive: opts.keepAlive,
+    cpu: opts.gpu === false,
+    cpuFallback: opts.cpuFallback ?? true,
+    onCpuFallback: opts.onCpuFallback ?? warnCpuFallback,
     retry: {
       maxRetries: opts.maxRetries ?? 2,
       timeoutMs: opts.timeoutMs ?? 300_000,
@@ -96,29 +128,54 @@ function withHint(err: unknown, conn: Connection, model: string): unknown {
     : err;
 }
 
+/** The model's runner process died on the GPU, e.g. a graphics driver crash. */
+export function isGpuCrash(err: unknown): boolean {
+  return (
+    err instanceof RaglineError &&
+    err.status === 500 &&
+    /llama-server|llama runner|runner process|process has terminated|exit status|cuda|rocm|vulkan|metal|ggml|0xc0000005/i.test(
+      err.message,
+    )
+  );
+}
+
+/** Model options for one request: `num_gpu: 0` keeps the whole model on the CPU. */
+type ModelOptions = Record<string, unknown>;
+
 async function post(
   conn: Connection,
   path: string,
-  body: unknown,
+  makeBody: (options: ModelOptions) => object,
   label: string,
   model: string,
 ): Promise<Response> {
-  try {
-    return await fetchWithRetry(
+  const send = () =>
+    fetchWithRetry(
       `${conn.host}${path}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", ...conn.headers },
         body: JSON.stringify({
-          ...(body as object),
+          ...makeBody(conn.cpu ? { num_gpu: 0 } : {}),
           ...(conn.keepAlive ? { keep_alive: conn.keepAlive } : {}),
         }),
       },
       label,
       conn.retry,
     );
+  try {
+    return await send();
   } catch (err) {
-    throw withHint(err, conn, model);
+    if (!conn.cpuFallback || !isGpuCrash(err)) throw withHint(err, conn, model);
+    if (!conn.cpu) {
+      conn.cpu = true;
+      conn.onCpuFallback(err as Error);
+    }
+    try {
+      return await send();
+    } catch (cpuErr) {
+      throw withHint(cpuErr, conn, model);
+    }
   }
 }
 
@@ -137,7 +194,11 @@ class OllamaEmbedder implements Embedder {
     const res = await post(
       this.conn,
       "/api/embed",
-      { model: this.model, input: texts },
+      (options) => ({
+        model: this.model,
+        input: texts,
+        ...(Object.keys(options).length > 0 ? { options } : {}),
+      }),
       "Ollama embeddings request",
       this.model,
     );
@@ -167,11 +228,12 @@ class OllamaChat implements LLM {
   ) {}
 
   private body(messages: ChatMessage[], stream: boolean) {
-    return {
+    return (extra: ModelOptions) => ({
       model: this.model,
       messages,
       stream,
       options: {
+        ...extra,
         num_predict: this.opts.maxOutputTokens ?? 1024,
         ...(this.opts.temperature === undefined
           ? {}
@@ -180,7 +242,7 @@ class OllamaChat implements LLM {
           ? {}
           : { num_ctx: this.opts.contextLength }),
       },
-    };
+    });
   }
 
   async generate(messages: ChatMessage[]): Promise<string> {

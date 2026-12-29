@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { RaglineError } from "../src/errors";
 import { ollama } from "../src/ollama";
-import { normalizeHost } from "../src/providers/ollama";
+import { isGpuCrash, normalizeHost } from "../src/providers/ollama";
 
 /** A fake fetch that records requests and answers with the given responses. */
 function fakeFetch(...responses: (Response | Error)[]) {
@@ -209,5 +209,95 @@ describe("Ollama host", () => {
     ["https://h.example.com", "https://h.example.com"],
   ])("normalizes %j", (input, expected) => {
     expect(normalizeHost(input)).toBe(expected);
+  });
+});
+
+describe("ollama CPU fallback", () => {
+  const crash = () =>
+    json(
+      {
+        error:
+          "llama-server process has terminated: exit status 0xc0000005: The instruction referenced memory.",
+      },
+      500,
+    );
+
+  it("retries on the CPU after a GPU crash, then stays on the CPU", async () => {
+    const { fetch, requests } = fakeFetch(
+      crash(),
+      json({ embeddings: [[0.1]] }),
+      json({ embeddings: [[0.2]] }),
+    );
+    const warnings: Error[] = [];
+    const embedder = ollama.embedder("nomic-embed-text", {
+      fetch,
+      ...noRetry,
+      onCpuFallback: (err) => warnings.push(err),
+    });
+    expect(await embedder.embed(["a"])).toEqual([[0.1]]);
+    expect(await embedder.embed(["b"])).toEqual([[0.2]]);
+    expect(requests[0].body.options).toBeUndefined();
+    expect(requests[1].body.options).toEqual({ num_gpu: 0 });
+    expect(requests[2].body.options).toEqual({ num_gpu: 0 });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0].message).toMatch(/0xc0000005/);
+  });
+
+  it("falls back for chat too, keeping the other options", async () => {
+    const { fetch, requests } = fakeFetch(
+      crash(),
+      json({ message: { content: "hi" }, done: true }),
+    );
+    const llm = ollama.chat("llama3.2", {
+      fetch,
+      ...noRetry,
+      contextLength: 8192,
+      onCpuFallback: () => {},
+    });
+    expect(await llm.generate([{ role: "user", content: "q" }])).toBe("hi");
+    expect(requests[1].body.options).toEqual({
+      num_gpu: 0,
+      num_predict: 1024,
+      num_ctx: 8192,
+    });
+  });
+
+  it("uses the CPU from the start with gpu: false", async () => {
+    const { fetch, requests } = fakeFetch(json({ embeddings: [[0.1]] }));
+    await ollama.embedder("m", { fetch, gpu: false }).embed(["a"]);
+    expect(requests[0].body.options).toEqual({ num_gpu: 0 });
+  });
+
+  it("does not fall back with cpuFallback: false", async () => {
+    const { fetch, requests } = fakeFetch(crash());
+    await expect(
+      ollama.embedder("m", { fetch, ...noRetry, cpuFallback: false }).embed(["a"]),
+    ).rejects.toThrow(/0xc0000005/);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("does not fall back for other errors", async () => {
+    const { fetch, requests } = fakeFetch(json({ error: "bad request" }, 400));
+    await expect(
+      ollama.embedder("m", { fetch, ...noRetry, onCpuFallback: () => {} }).embed(["a"]),
+    ).rejects.toThrow(/bad request/);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("reports the CPU error if the CPU fails too", async () => {
+    const { fetch } = fakeFetch(crash(), json({ error: "out of disk" }, 500));
+    await expect(
+      ollama.embedder("m", { fetch, ...noRetry, onCpuFallback: () => {} }).embed(["a"]),
+    ).rejects.toThrow(/out of disk/);
+  });
+
+  it("recognizes runner crashes, not other errors", () => {
+    const err = (msg: string, status?: number) =>
+      new RaglineError("PROVIDER_ERROR", msg, { status });
+    expect(isGpuCrash(err("500 llama runner process has terminated", 500))).toBe(true);
+    expect(isGpuCrash(err("500 CUDA error: out of memory", 500))).toBe(true);
+    expect(isGpuCrash(err("500 something else", 500))).toBe(false);
+    expect(isGpuCrash(err("CUDA error", 400))).toBe(false);
+    expect(isGpuCrash(new Error("llama runner process has terminated"))).toBe(false);
   });
 });

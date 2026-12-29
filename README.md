@@ -203,6 +203,8 @@ const rag = createRAG({
 
 Ollama runs at `http://localhost:11434` by default; set `OLLAMA_HOST` or pass `{ host }` for another machine. If Ollama is not running, or a model has not been pulled, the error says what to run. Pass `contextLength` to `ollama.chat()` if you retrieve many chunks or keep long conversations: Ollama cuts prompts that do not fit.
 
+If the model crashes on the GPU (a common graphics driver problem on Windows), Ragline retries on the CPU and stays there, with a one-line warning: slower, but it keeps working. Pass `{ gpu: false }` to always use the CPU, or `{ cpuFallback: false }` to get the error instead. When ingesting on a laptop, `embedBatchSize: 8` and `embedConcurrency: 1` in `createRAG()` keep the load light.
+
 Each embedding model makes vectors of its own size, so use one collection per embedding model.
 
 ## Follow-up questions

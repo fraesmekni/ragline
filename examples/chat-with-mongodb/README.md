@@ -43,7 +43,7 @@ Run the same demo on your own machine with free models, and no API key:
 2. Add `RAG_PROVIDER=ollama` to your `.env` (`OPENAI_API_KEY` is then not needed).
 3. Run `pnpm ingest` and `pnpm start` as above.
 
-The Ollama data goes into its own collection, `knowledge_ollama`, because each embedding model produces vectors of a different size. Small local models are slower and less precise than `gpt-4o-mini`, especially without a GPU; try a larger one such as `qwen2.5:7b` in `rag.js` if your machine can run it.
+The Ollama data goes into its own collection, `knowledge_ollama`, because each embedding model produces vectors of a different size. Small local models are slower and less precise than `gpt-4o-mini`, especially without a GPU; try a larger one such as `qwen2.5:7b` in `rag.js` if your machine can run it. If the model crashes on your GPU, Ragline switches to the CPU by itself and prints a warning.
 
 ## Try asking
 

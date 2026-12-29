@@ -19,6 +19,8 @@ const providers = {
     // tuned on this demo's data with `pnpm scores "a question"`.
     minScore: 0.72, // below this, a source is too weak to show
     maxScoreGap: 0.08, // or when it is this far below the best match
+    embedBatchSize: 96,
+    embedConcurrency: 4,
   }),
   ollama: () => ({
     embedder: ollama.embedder("nomic-embed-text"),
@@ -27,9 +29,13 @@ const providers = {
     // Every embedding model scores differently: tune these with `pnpm scores`.
     minScore: 0,
     maxScoreGap: 1,
+    // A local model runs on your own machine: small batches, one at a time.
+    embedBatchSize: 8,
+    embedConcurrency: 1,
   }),
 };
-const { embedder, llm, minScore, maxScoreGap } = providers[PROVIDER]();
+const { embedder, llm, minScore, maxScoreGap, embedBatchSize, embedConcurrency } =
+  providers[PROVIDER]();
 
 // The whole RAG setup. Everything else in this example is plain Express.
 export const rag = createRAG({
@@ -43,5 +49,7 @@ export const rag = createRAG({
   }),
   minScore,
   maxScoreGap,
+  embedBatchSize,
+  embedConcurrency,
   limits: { maxQueriesPerMinute: 60, maxQuestionLength: 1000 },
 });

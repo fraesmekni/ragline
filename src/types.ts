@@ -59,8 +59,35 @@ export interface Chunk {
 
 /** A chunk returned from a search, with its similarity score. */
 export interface SearchResult extends Chunk {
-  /** Similarity to the query. Higher is more relevant. */
+  /**
+   * Similarity to the query, from 0 to 1. Higher is more relevant. Both
+   * built-in stores use the same scale, so one `minScore` works for either.
+   */
   score: number;
+}
+
+/** A value a metadata filter can match. */
+export type FilterValue = string | number | boolean;
+
+/**
+ * Restricts a search to chunks whose metadata matches every field. A list
+ * means "any of these values".
+ * @example { category: "tents", inStock: true }
+ * @example { category: ["tents", "sleeping-bags"] }
+ */
+export type MetadataFilter = Record<string, FilterValue | FilterValue[]>;
+
+/** Extra options for `VectorStore.search`. */
+export interface SearchOptions {
+  /** Only return chunks whose metadata matches. Stores must apply it. */
+  filter?: MetadataFilter;
+}
+
+/** One stored document, as listed by `listDocuments()`. */
+export interface DocumentInfo {
+  docId: string;
+  /** Number of chunks stored for it. */
+  chunks: number;
 }
 
 /** Loads documents from a file or folder path. */
@@ -96,10 +123,20 @@ export interface StoreScope {
 export interface VectorStore {
   /** Inserts chunks, replacing any existing chunk with the same tenant and id. */
   add(chunks: Chunk[]): Promise<void>;
-  /** Returns the `topK` chunks most similar to `embedding`, within one tenant only. */
-  search(embedding: number[], topK: number, scope: StoreScope): Promise<SearchResult[]>;
+  /**
+   * Returns the `topK` chunks most similar to `embedding`, within one tenant
+   * only, applying `options.filter` when given.
+   */
+  search(
+    embedding: number[],
+    topK: number,
+    scope: StoreScope,
+    options?: SearchOptions,
+  ): Promise<SearchResult[]>;
   /** Removes every chunk of one document, within one tenant only. */
   deleteDocument(docId: string, scope: StoreScope): Promise<void>;
+  /** Optional: lists the stored documents of one tenant, sorted by `docId`. */
+  listDocuments?(scope: StoreScope): Promise<DocumentInfo[]>;
   /**
    * Optional embedding cache: returns the stored embeddings for the given
    * content hashes, within one tenant only. Hashes not found are left out.
@@ -109,6 +146,12 @@ export interface VectorStore {
 
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
+  content: string;
+}
+
+/** A previous turn of the conversation, passed to `query()` as `history`. */
+export interface HistoryMessage {
+  role: "user" | "assistant";
   content: string;
 }
 

@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Follow-up questions: `query(q, { history })`. The question is rewritten into a standalone
+  one before the search, and the answer sees the conversation. Limited to the last 10
+  messages and 20,000 characters by default (`limits.maxHistoryMessages`,
+  `limits.maxHistoryLength`).
+- Metadata filters: `query(q, { filter: { category: "tents", inStock: true } })`. With
+  MongoDB, list the fields in `mongoStore({ filterFields })`; Ragline adds them to the
+  vector index, and updates an existing index.
+- Relevance threshold: `minScore`, in `createRAG()` or per query.
+- `rag.deleteDocument(docId)` and `rag.listDocuments()`.
+
+### Changed
+
+- The in-memory store now reports scores from 0 to 1, like Atlas Vector Search, so one
+  `minScore` works with both. It used to return the raw cosine similarity (-1 to 1).
+- `VectorStore.search` takes an optional fourth argument, `{ filter }`. Custom stores
+  should apply it; Ragline also re-checks every result against the filter.
+
 ## [0.1.0] - 2026-12-28
 
 First public release.

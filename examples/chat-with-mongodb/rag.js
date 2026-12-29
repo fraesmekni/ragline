@@ -14,5 +14,7 @@ export const rag = createRAG({
     collection: "knowledge",
   }),
   llm: openAI.chat("gpt-4o-mini", { maxOutputTokens: 600 }),
+  // Hide sources that are only loosely related to the question (scores go from 0 to 1).
+  minScore: 0.7,
   limits: { maxQueriesPerMinute: 60, maxQuestionLength: 1000 },
 });

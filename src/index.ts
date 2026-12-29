@@ -4,18 +4,21 @@ import { createChunker } from "./chunker";
 import { createFileLoader } from "./loaders/files";
 import { RaglineError } from "./errors";
 import { estimateTokens, mapWithConcurrency, RateLimiter } from "./guards";
-import { buildMessages } from "./prompt";
+import { matchesFilter, validateFilter } from "./filter";
+import { buildMessages, buildRewriteMessages } from "./prompt";
 import type {
   Chunk,
   Chunker,
+  DocumentInfo,
   Embedder,
+  HistoryMessage,
   LLM,
   Loader,
   LoadedDoc,
   LoadResult,
+  MetadataFilter,
   SkippedFile,
   QueryAnswer,
-  SearchResult,
   StreamingAnswer,
   VectorStore,
 } from "./types";
@@ -33,7 +36,13 @@ export {
   SkipFileError,
 } from "./loaders/parsers";
 export type { FileParser, ParsedFile } from "./loaders/parsers";
-export { buildMessages, SYSTEM_PROMPT } from "./prompt";
+export {
+  buildMessages,
+  buildRewriteMessages,
+  REWRITE_PROMPT,
+  SYSTEM_PROMPT,
+} from "./prompt";
+export { matchesFilter, validateFilter } from "./filter";
 export { RaglineError, redactSecrets } from "./errors";
 export type { RaglineErrorCode } from "./errors";
 
@@ -69,6 +78,13 @@ export interface RAGConfig {
    * @default 4
    */
   topK?: number;
+  /**
+   * Drops retrieved chunks scoring below this, from 0 to 1, so unrelated
+   * documents are not shown as sources. Can be overridden per call. A good
+   * starting point is around 0.7 for OpenAI embeddings; tune it on your data.
+   * @default 0 // keep every result
+   */
+  minScore?: number;
   /**
    * Maximum number of texts sent in one embedding request.
    * @default 96
@@ -117,6 +133,18 @@ export interface RAGLimits {
    * @default 10_000_000
    */
   maxEmbeddingTokensPerIngest?: number;
+  /**
+   * Most previous messages of `history` used per query. Older ones are
+   * dropped, so a long chat never grows the prompt without bound.
+   * @default 10
+   */
+  maxHistoryMessages?: number;
+  /**
+   * Most characters of `history` used per query. Older messages are dropped
+   * first.
+   * @default 20_000
+   */
+  maxHistoryLength?: number;
 }
 
 /** Raw text to ingest, instead of a file or folder path. */
@@ -144,6 +172,25 @@ export interface QueryOptions {
   topK?: number;
   /** Return the answer as a token stream, for chat UIs. @default false */
   stream?: boolean;
+  /** Drops chunks scoring below this, from 0 to 1. Overrides `RAGConfig.minScore`. */
+  minScore?: number;
+  /**
+   * Only search chunks whose metadata matches every field. A list means "any
+   * of these". With `mongoStore`, list the fields in its `filterFields`.
+   * @example { category: "tents", inStock: true }
+   */
+  filter?: MetadataFilter;
+  /**
+   * The conversation so far, oldest first, for follow-up questions such as
+   * "how much does it cost?". The question is rewritten to stand on its own
+   * before the search, and the answer sees the conversation.
+   */
+  history?: HistoryMessage[];
+  /**
+   * With `history`, rewrite the question into a standalone one before the
+   * search. This is one extra, short LLM call. @default true
+   */
+  rewriteQuestion?: boolean;
 }
 
 /** What `ingest()` did. */
@@ -185,6 +232,17 @@ export interface RAG {
     question: string,
     opts: QueryOptions & { stream: true },
   ): Promise<StreamingAnswer>;
+  /**
+   * Removes a document and all its chunks, e.g. a discontinued product.
+   * Does nothing if it is not stored.
+   * @example await rag.deleteDocument("products/TNT-ALP2");
+   */
+  deleteDocument(docId: string): Promise<void>;
+  /**
+   * Lists the stored documents, sorted by `docId`, with their chunk counts.
+   * @example const docs = await rag.listDocuments();
+   */
+  listDocuments(): Promise<DocumentInfo[]>;
 }
 
 function hashText(text: string): string {
@@ -210,6 +268,7 @@ export function createRAG(config: RAGConfig): RAG {
   const chunker = config.chunker ?? createChunker();
   const loader = config.loader ?? createFileLoader();
   const defaultTopK = config.topK ?? 4;
+  const defaultMinScore = config.minScore ?? 0;
   const batchSize = config.embedBatchSize ?? 96;
   const concurrency = config.embedConcurrency ?? 4;
   const tenantId = config.tenantId ?? DEFAULT_TENANT;
@@ -220,11 +279,14 @@ export function createRAG(config: RAGConfig): RAG {
     maxTextLength: config.limits?.maxTextLength ?? 10_000_000,
     maxChunksPerIngest: config.limits?.maxChunksPerIngest ?? 50_000,
     maxEmbeddingTokensPerIngest: config.limits?.maxEmbeddingTokensPerIngest ?? 10_000_000,
+    maxHistoryMessages: config.limits?.maxHistoryMessages ?? 10,
+    maxHistoryLength: config.limits?.maxHistoryLength ?? 20_000,
   };
   const queryLimiter = new RateLimiter(limits.maxQueriesPerMinute);
 
   if (!tenantId.trim()) throw new Error("tenantId must not be empty.");
   assertPositiveInt("topK", defaultTopK);
+  assertScore(defaultMinScore);
   assertPositiveInt("embedBatchSize", batchSize);
   assertPositiveInt("embedConcurrency", concurrency);
   for (const [name, value] of Object.entries(limits)) {
@@ -326,26 +388,82 @@ export function createRAG(config: RAGConfig): RAG {
     return { docs, skipped: [] };
   }
 
-  async function retrieve(question: string, topK: number): Promise<SearchResult[]> {
-    if (!question.trim()) throw new Error("query() needs a non-empty question.");
+  function checkQuestion(question: string): void {
+    if (typeof question !== "string" || !question.trim()) {
+      throw new Error("query() needs a non-empty question.");
+    }
     if (question.length > limits.maxQuestionLength) {
       throw new RaglineError(
         "LIMIT_EXCEEDED",
         `Question is ${question.length} characters, over the limit of ${limits.maxQuestionLength}.`,
       );
     }
-    assertPositiveInt("topK", topK);
-    queryLimiter.take("queries");
-    const [queryVector] = await config.embedder.embed([question]);
-    return config.store.search(queryVector, topK, scope);
+  }
+
+  /** Validates the history and keeps its most recent messages, within the limits. */
+  function recentHistory(history: unknown): HistoryMessage[] {
+    if (history === undefined) return [];
+    if (!Array.isArray(history)) throw new Error("history must be an array of messages.");
+    for (const m of history as Partial<HistoryMessage>[]) {
+      if (
+        (m?.role !== "user" && m?.role !== "assistant") ||
+        typeof m.content !== "string"
+      ) {
+        throw new Error(
+          'Each history message must be { role: "user" | "assistant", content: string }.',
+        );
+      }
+    }
+    const kept: HistoryMessage[] = [];
+    let length = 0;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const m = history[i] as HistoryMessage;
+      if (kept.length >= limits.maxHistoryMessages) break;
+      if (length + m.content.length > limits.maxHistoryLength) break;
+      length += m.content.length;
+      kept.unshift({ role: m.role, content: m.content });
+    }
+    return kept;
+  }
+
+  /** The question to search with: a follow-up rewritten to stand on its own. */
+  async function searchQuestion(
+    question: string,
+    history: HistoryMessage[],
+    rewrite: boolean,
+  ): Promise<string> {
+    if (history.length === 0 || !rewrite) return question;
+    const rewritten = (await config.llm.generate(buildRewriteMessages(question, history)))
+      .trim()
+      .replace(/^["']|["']$/g, "");
+    // A useless rewrite should not break the query: search with the original.
+    return rewritten && rewritten.length <= limits.maxQuestionLength
+      ? rewritten
+      : question;
   }
 
   async function query(
     question: string,
     opts: QueryOptions = {},
   ): Promise<QueryAnswer | StreamingAnswer> {
-    const sources = await retrieve(question, opts.topK ?? defaultTopK);
-    const messages = buildMessages(question, sources);
+    checkQuestion(question);
+    const topK = opts.topK ?? defaultTopK;
+    assertPositiveInt("topK", topK);
+    const minScore = opts.minScore ?? defaultMinScore;
+    assertScore(minScore);
+    const filter = opts.filter === undefined ? undefined : validateFilter(opts.filter);
+    const history = recentHistory(opts.history);
+    queryLimiter.take("queries");
+
+    const search = await searchQuestion(question, history, opts.rewriteQuestion ?? true);
+    const [queryVector] = await config.embedder.embed([search]);
+    const found = await config.store.search(queryVector, topK, scope, { filter });
+    // Checked again here, so a store that ignores the filter cannot leak other data.
+    const sources = found.filter(
+      (s) => s.score >= minScore && matchesFilter(s.metadata, filter),
+    );
+
+    const messages = buildMessages(question, sources, history);
     if (opts.stream) {
       return { textStream: config.llm.stream(messages), sources };
     }
@@ -402,7 +520,27 @@ export function createRAG(config: RAGConfig): RAG {
     },
 
     query: query as RAG["query"],
+
+    async deleteDocument(docId: string): Promise<void> {
+      if (typeof docId !== "string" || !docId) {
+        throw new Error("deleteDocument() needs a docId.");
+      }
+      await config.store.deleteDocument(docId, scope);
+    },
+
+    async listDocuments(): Promise<DocumentInfo[]> {
+      if (!config.store.listDocuments) {
+        throw new Error("This store does not support listDocuments().");
+      }
+      return config.store.listDocuments(scope);
+    },
   };
+}
+
+function assertScore(value: number): void {
+  if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
+    throw new Error(`minScore must be between 0 and 1, got ${value}.`);
+  }
 }
 
 function assertPositiveInt(name: string, value: number): void {

@@ -1,7 +1,16 @@
-import type { Chunk, SearchResult, StoreScope, VectorStore } from "../types";
+import { matchesFilter } from "../filter";
+import type {
+  Chunk,
+  DocumentInfo,
+  SearchOptions,
+  SearchResult,
+  StoreScope,
+  VectorStore,
+} from "../types";
 import { requireTenant } from "./scope";
 
-function cosineSimilarity(a: number[], b: number[]): number {
+/** Cosine similarity from -1 to 1, or undefined when a vector is all zeros. */
+function cosineSimilarity(a: number[], b: number[]): number | undefined {
   let dot = 0;
   let normA = 0;
   let normB = 0;
@@ -10,8 +19,13 @@ function cosineSimilarity(a: number[], b: number[]): number {
     normA += a[i] * a[i];
     normB += b[i] * b[i];
   }
-  if (normA === 0 || normB === 0) return 0;
+  if (normA === 0 || normB === 0) return undefined;
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+/** Maps cosine similarity (-1 to 1) to 0 to 1, the scale Atlas Vector Search uses. */
+function toScore(similarity: number): number {
+  return (1 + similarity) / 2;
 }
 
 /**
@@ -49,6 +63,7 @@ export function memoryStore(): VectorStore {
       embedding: number[],
       topK: number,
       scope: StoreScope,
+      options: SearchOptions = {},
     ): Promise<SearchResult[]> {
       const byId = tenants.get(requireTenant(scope));
       if (!byId) return [];
@@ -60,8 +75,13 @@ export function memoryStore(): VectorStore {
       }
       const results: SearchResult[] = [];
       for (const chunk of byId.values()) {
-        if (!chunk.embedding) continue;
-        results.push({ ...chunk, score: cosineSimilarity(embedding, chunk.embedding) });
+        if (!chunk.embedding || !matchesFilter(chunk.metadata, options.filter)) continue;
+        const similarity = cosineSimilarity(embedding, chunk.embedding);
+        // A zero vector has no direction, so it is not similar to anything.
+        results.push({
+          ...chunk,
+          score: similarity === undefined ? 0 : toScore(similarity),
+        });
       }
       return results.sort((a, b) => b.score - a.score).slice(0, topK);
     },
@@ -80,6 +100,16 @@ export function memoryStore(): VectorStore {
         }
       }
       return found;
+    },
+
+    async listDocuments(scope: StoreScope): Promise<DocumentInfo[]> {
+      const counts = new Map<string, number>();
+      for (const chunk of tenants.get(requireTenant(scope))?.values() ?? []) {
+        counts.set(chunk.docId, (counts.get(chunk.docId) ?? 0) + 1);
+      }
+      return [...counts]
+        .map(([docId, chunks]) => ({ docId, chunks }))
+        .sort((a, b) => (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0));
     },
 
     async deleteDocument(docId: string, scope: StoreScope): Promise<void> {

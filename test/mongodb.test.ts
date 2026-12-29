@@ -15,10 +15,17 @@ import type { Chunk, StoreScope } from "../src/types";
  * An in-memory stand-in for an Atlas collection: enough of bulkWrite,
  * deleteMany, $vectorSearch and the search-index API to test the store.
  */
-function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } = {}) {
+function fakeAtlas(
+  opts: {
+    readyAfterPolls?: number;
+    existingIndex?: Document;
+    filterFields?: string[];
+  } = {},
+) {
   const docs: MongoChunkDocument[] = [];
   const indexes: Document[] = opts.existingIndex ? [opts.existingIndex] : [];
   const pipelines: Document[][] = [];
+  const indexUpdates: Document[] = [];
   const regularIndexes: Document[][] = [];
   let collectionExists = Boolean(opts.existingIndex);
   let polls = 0;
@@ -57,12 +64,37 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
     },
     aggregate(pipeline: Document[]) {
       pipelines.push(pipeline);
+      if (pipeline[0].$match) {
+        const counts = new Map<string, number>();
+        for (const d of docs.filter((d) => d.tenantId === pipeline[0].$match.tenantId)) {
+          counts.set(d.docId, (counts.get(d.docId) ?? 0) + 1);
+        }
+        const rows = [...counts]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([_id, chunks]) => ({ _id, chunks }));
+        return { toArray: async () => rows };
+      }
       const vs = pipeline[0].$vectorSearch;
+      // Evaluates the filter shapes the store builds: { tenantId } or { $and: [...] }.
+      const clauses: Document[] = vs.filter.$and ?? [vs.filter];
+      const matches = (d: MongoChunkDocument) =>
+        clauses.every((clause) =>
+          Object.entries(clause).every(([path, cond]) => {
+            const value =
+              path === "tenantId"
+                ? d.tenantId
+                : d.metadata?.[path.replace("metadata.", "")];
+            const items = Array.isArray(value) ? value : [value];
+            const wanted = (cond as Document).$in ?? [(cond as Document).$eq];
+            return items.some((v) => wanted.includes(v));
+          }),
+        );
       const results = docs
-        .filter((d) => d.tenantId === vs.filter.tenantId.$eq)
+        .filter(matches)
         .map((d) => {
           const { embedding, ...rest } = d;
-          return { ...rest, score: cosine(vs.queryVector, embedding) };
+          // Atlas reports cosine similarity on a 0 to 1 scale.
+          return { ...rest, score: (1 + cosine(vs.queryVector, embedding)) / 2 };
         })
         .sort((a, b) => b.score - a.score)
         .slice(0, vs.limit);
@@ -88,11 +120,20 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
           if (!collectionExists) throw Object.assign(new Error("ns"), { code: 26 });
           polls++;
           for (const idx of indexes) {
-            if (polls >= (opts.readyAfterPolls ?? 1)) idx.queryable = true;
+            if (polls >= (opts.readyAfterPolls ?? 1)) {
+              idx.queryable = true;
+              idx.status = "READY";
+            }
           }
           return indexes.filter((i) => i.name === name);
         },
       };
+    },
+    async updateSearchIndex(name: string, definition: Document) {
+      indexUpdates.push(definition);
+      const idx = indexes.find((i) => i.name === name);
+      if (idx) Object.assign(idx, { latestDefinition: definition, status: "BUILDING" });
+      polls = 0;
     },
     async createSearchIndex(desc: Document) {
       indexes.push({
@@ -117,9 +158,17 @@ function fakeAtlas(opts: { readyAfterPolls?: number; existingIndex?: Document } 
       },
       sleep: async () => {},
     },
-    { indexTimeoutMs: 60_000 },
+    { indexTimeoutMs: 60_000, filterFields: opts.filterFields },
   );
-  return { store, docs, indexes, regularIndexes, pipelines, isClosed: () => closed };
+  return {
+    store,
+    docs,
+    indexes,
+    indexUpdates,
+    regularIndexes,
+    pipelines,
+    isClosed: () => closed,
+  };
 }
 
 function chunk(id: string, embedding: number[], extra: Partial<Chunk> = {}): Chunk {
@@ -357,5 +406,114 @@ describe("helpers", () => {
         { type: "filter", path: "docId" },
       ],
     });
+  });
+});
+
+describe("mongoStore: metadata filters and listing", () => {
+  const meta = (category: string, extra: Partial<Chunk> = {}) =>
+    chunk(`${category}#0`, [1, 0], { docId: category, metadata: { category }, ...extra });
+
+  it("declares filter fields in a new index", async () => {
+    const { store, indexes } = fakeAtlas({ filterFields: ["category", "inStock"] });
+    await store.add([meta("tents")]);
+    expect(indexes[0].latestDefinition).toEqual(
+      vectorIndexDefinition(2, "cosine", ["category", "inStock"]),
+    );
+    expect(indexes[0].latestDefinition.fields).toContainEqual({
+      type: "filter",
+      path: "metadata.category",
+    });
+  });
+
+  it("filters inside $vectorSearch, always with the tenant", async () => {
+    const { store, pipelines } = fakeAtlas({ filterFields: ["category"] });
+    await store.add([
+      meta("tents"),
+      meta("boots"),
+      meta("tents", { tenantId: "t2", id: "x" }),
+    ]);
+
+    const one = await store.search([1, 0], 5, t1, { filter: { category: "tents" } });
+    expect(one.map((r) => r.docId)).toEqual(["tents"]);
+    expect(pipelines.at(-1)?.[0].$vectorSearch.filter).toEqual({
+      $and: [{ tenantId: { $eq: "t1" } }, { "metadata.category": { $eq: "tents" } }],
+    });
+
+    const many = await store.search([1, 0], 5, t1, {
+      filter: { category: ["tents", "boots"] },
+    });
+    expect(many).toHaveLength(2);
+    expect(pipelines.at(-1)?.[0].$vectorSearch.filter.$and[1]).toEqual({
+      "metadata.category": { $in: ["tents", "boots"] },
+    });
+  });
+
+  it("explains how to filter on a field that is not indexed", async () => {
+    const { store } = fakeAtlas();
+    await expect(
+      store.search([1, 0], 1, t1, { filter: { category: "tents" } }),
+    ).rejects.toThrow(/filterFields: \["category"\]/);
+  });
+
+  it("updates an existing index with new filter fields, keeping the old ones", async () => {
+    const { store, indexUpdates, indexes } = fakeAtlas({
+      filterFields: ["inStock"],
+      readyAfterPolls: 2,
+      existingIndex: {
+        name: "ragline_vector_index",
+        queryable: true,
+        status: "READY",
+        latestDefinition: vectorIndexDefinition(2, "dotProduct", ["category"]),
+      },
+    });
+    await store.add([meta("tents")]);
+    expect(indexUpdates).toEqual([
+      vectorIndexDefinition(2, "dotProduct", ["category", "inStock"]),
+    ]);
+    // It waited for the rebuild to finish.
+    expect(indexes[0].status).toBe("READY");
+  });
+
+  it("leaves an index alone when it already has the filter fields", async () => {
+    const { store, indexUpdates } = fakeAtlas({
+      filterFields: ["category"],
+      existingIndex: {
+        name: "ragline_vector_index",
+        queryable: true,
+        status: "READY",
+        latestDefinition: vectorIndexDefinition(2, "cosine", ["category"]),
+      },
+    });
+    await store.add([meta("tents")]);
+    expect(indexUpdates).toEqual([]);
+  });
+
+  it("rejects unsafe filter field names", () => {
+    expect(() =>
+      createMongoStore(
+        {
+          getCollection: async () => ({}) as ChunkCollection,
+          createCollection: async () => {},
+          close: async () => {},
+        },
+        { filterFields: ["$where"] },
+      ),
+    ).toThrow(/Invalid filter field/);
+  });
+
+  it("lists documents of one tenant with chunk counts", async () => {
+    const { store, pipelines } = fakeAtlas();
+    await store.add([
+      chunk("b#0", [1, 0], { docId: "b" }),
+      chunk("a#0", [1, 0], { docId: "a" }),
+      chunk("a#1", [1, 0], { docId: "a" }),
+      chunk("c#0", [1, 0], { docId: "c", tenantId: "t2" }),
+    ]);
+    expect(await store.listDocuments(t1)).toEqual([
+      { docId: "a", chunks: 2 },
+      { docId: "b", chunks: 1 },
+    ]);
+    expect(pipelines.at(-1)?.[0]).toEqual({ $match: { tenantId: "t1" } });
+    await expect(store.listDocuments({ tenantId: "" })).rejects.toThrow();
   });
 });

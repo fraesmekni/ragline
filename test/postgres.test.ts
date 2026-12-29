@@ -236,6 +236,18 @@ describe("postgres helpers", () => {
     ).toMatch(/rejectUnauthorized/);
     expect(pgConnectHint(new Error("connect ETIMEDOUT"))).toMatch(/Session pooler/);
     expect(pgConnectHint(new Error("something else"))).toBe("");
+    expect(
+      pgConnectHint(new Error("(ENOTFOUND) tenant/user postgres.abc not found")),
+    ).toMatch(/exact Session pooler host/);
+    expect(
+      pgConnectHint(new Error("connect ENETUNREACH 2a05::1:5432"), "db.abc.supabase.co"),
+    ).toMatch(/needs IPv6/);
+    expect(
+      pgConnectHint(
+        new Error("getaddrinfo ENOTFOUND x"),
+        "aws-0-eu-central-1.pooler.supabase.com",
+      ),
+    ).toMatch(/host was not found/);
   });
 
   it("reports a connection failure without the password", async () => {

@@ -374,12 +374,21 @@ export function createPostgresStore(
 }
 
 /** A next step for the connection errors people hit most often. */
-export function pgConnectHint(err: unknown): string {
+export function pgConnectHint(err: unknown, host = ""): string {
   const message = String((err as Error)?.message ?? err);
+  if (/tenant\/user .* not found|tenant or user not found/i.test(message)) {
+    return " (the Supabase pooler does not know this project: copy the exact Session pooler host from Supabase > Connect, including its region and aws-0 or aws-1 prefix)";
+  }
+  if (
+    /^db\..+\.supabase\.co$/i.test(host) &&
+    /ENOTFOUND|ENETUNREACH|EHOSTUNREACH|getaddrinfo|timeout/i.test(message)
+  ) {
+    return " (this is Supabase's direct connection, which needs IPv6: use the Session pooler connection string from Supabase > Connect)";
+  }
   if (/ENOTFOUND|getaddrinfo/i.test(message)) {
     return " (the database host was not found: copy the full connection string again)";
   }
-  if (/password authentication failed|Tenant or user not found/i.test(message)) {
+  if (/password authentication failed/i.test(message)) {
     return " (check the user and password; special characters in the password must be URL-encoded)";
   }
   if (/self[- ]signed certificate|unable to verify|certificate/i.test(message)) {
@@ -389,6 +398,15 @@ export function pgConnectHint(err: unknown): string {
     return " (the database did not answer: check the host and port, and on Supabase use the Session pooler connection string)";
   }
   return "";
+}
+
+/** The host of a connection string, for hints. Empty if it cannot be parsed. */
+function hostOf(connectionString: string | undefined): string {
+  try {
+    return new URL(connectionString ?? "").hostname;
+  } catch {
+    return "";
+  }
 }
 
 interface PgModule {
@@ -440,7 +458,7 @@ export function postgresStore(opts: PostgresStoreOptions = {}): PostgresVectorSt
       // Driver errors do not include the password, but keep the URL out entirely.
       throw new Error(
         redactSecrets(
-          `Could not connect to Postgres: ${(err as Error).message}${pgConnectHint(err)}`,
+          `Could not connect to Postgres: ${(err as Error).message}${pgConnectHint(err, hostOf(opts.connectionString))}`,
         ),
         { cause: err },
       );

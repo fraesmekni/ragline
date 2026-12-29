@@ -8,6 +8,7 @@ export default defineConfig({
     "src/ai-sdk.ts",
     "src/memory.ts",
     "src/mongodb.ts",
+    "src/postgres.ts",
   ],
   format: ["esm", "cjs"],
   dts: true,

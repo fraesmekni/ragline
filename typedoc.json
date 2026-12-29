@@ -7,7 +7,8 @@
     "src/ollama.ts",
     "src/ai-sdk.ts",
     "src/memory.ts",
-    "src/mongodb.ts"
+    "src/mongodb.ts",
+    "src/postgres.ts"
   ],
   "out": "docs-api",
   "readme": "README.md",

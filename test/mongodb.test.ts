@@ -4,11 +4,15 @@ import {
   connectHint,
   createMongoStore,
   dbFromUri,
+  explainIndexLimit,
   mongoStore,
   sanitizeMetadata,
+  searchIndexDefinition,
   vectorIndexDefinition,
+  vectorScore,
 } from "../src/stores/mongodb";
 import type { ChunkCollection, MongoChunkDocument } from "../src/stores/mongodb";
+import { createRAG } from "../src/index";
 import type { Chunk, StoreScope } from "../src/types";
 
 /**
@@ -20,6 +24,9 @@ function fakeAtlas(
     readyAfterPolls?: number;
     existingIndex?: Document;
     filterFields?: string[];
+    similarity?: "cosine" | "dotProduct" | "euclidean";
+    /** Search indexes the fake cluster allows, like the 3 of a free M0 cluster. */
+    indexLimit?: number;
   } = {},
 ) {
   const docs: MongoChunkDocument[] = [];
@@ -73,6 +80,31 @@ function fakeAtlas(
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([_id, chunks]) => ({ _id, chunks }));
         return { toArray: async () => rows };
+      }
+      if (pipeline[0].$search) {
+        // Evaluates the compound shape the store builds: every "must" word, every filter.
+        const { must, filter } = pipeline[0].$search.compound as {
+          must: { text: { query: string } }[];
+          filter: Document[];
+        };
+        const words = (d: MongoChunkDocument) =>
+          (d.text.toLowerCase().match(/[a-z0-9]+/g) ?? []).map((w) =>
+            w.endsWith("s") ? w.slice(0, -1) : w,
+          );
+        const hits = docs
+          .filter((d) =>
+            must.every((m) => words(d).includes(m.text.query.replace(/s$/, ""))),
+          )
+          .filter((d) =>
+            filter.every((f) => {
+              if (f.equals) return d.tenantId === f.equals.value;
+              const value = d.metadata?.[f.in.path.replace("metadata.", "")];
+              const items = Array.isArray(value) ? value : [value];
+              return items.some((v) => f.in.value.includes(v));
+            }),
+          )
+          .slice(0, pipeline[1].$limit);
+        return { toArray: async () => hits };
       }
       const vs = pipeline[0].$vectorSearch;
       // Evaluates the filter shapes the store builds: { tenantId } or { $and: [...] }.
@@ -136,6 +168,11 @@ function fakeAtlas(
       polls = 0;
     },
     async createSearchIndex(desc: Document) {
+      if (indexes.length >= (opts.indexLimit ?? Infinity)) {
+        throw new Error(
+          "The maximum number of FTS indexes has been reached for this instance size.",
+        );
+      }
       indexes.push({
         name: desc.name,
         queryable: false,
@@ -158,7 +195,11 @@ function fakeAtlas(
       },
       sleep: async () => {},
     },
-    { indexTimeoutMs: 60_000, filterFields: opts.filterFields },
+    {
+      indexTimeoutMs: 60_000,
+      filterFields: opts.filterFields,
+      similarity: opts.similarity,
+    },
   );
   return {
     store,
@@ -515,5 +556,133 @@ describe("mongoStore: metadata filters and listing", () => {
     ]);
     expect(pipelines.at(-1)?.[0]).toEqual({ $match: { tenantId: "t1" } });
     await expect(store.listDocuments({ tenantId: "" })).rejects.toThrow();
+  });
+});
+
+describe("mongoStore hybrid search (with a fake Atlas)", () => {
+  const products = [
+    chunk("alp2", [1, 0], {
+      docId: "alp2",
+      text: "Alpine 2 Tent SKU TNT-ALP2",
+      metadata: { kind: "tent" },
+    }),
+    chunk("trl3", [0.9, 0.1], {
+      docId: "trl3",
+      text: "Trailhead 3 Tent SKU TNT-TRL3",
+      metadata: { kind: "tent" },
+    }),
+    chunk("boot", [0, 1], {
+      docId: "boot",
+      text: "Ridge boots SKU BOT-RDG",
+      metadata: { kind: "boot" },
+    }),
+  ];
+
+  it("creates the search index on demand with ensureSearchIndex()", async () => {
+    const { store, indexes } = fakeAtlas({ readyAfterPolls: 2 });
+    await store.ensureSearchIndex();
+    await store.ensureSearchIndex(); // safe to call again
+    expect(indexes.map((i) => i.name)).toEqual(["ragline_search_index"]);
+    expect(indexes[0].queryable).toBe(true);
+  });
+
+  it("explains the free-tier search index limit", async () => {
+    const { store } = fakeAtlas({ indexLimit: 1 });
+    await store.add(products);
+    await expect(store.keywordSearch("tent", [1, 0], 5, t1)).rejects.toThrow(
+      /ragline_search_index.*search index limit \(3 on free M0/,
+    );
+    const other = new Error("boom");
+    expect(explainIndexLimit(other, "x")).toBe(other);
+  });
+
+  it("creates the Atlas Search index on first use, then finds every word", async () => {
+    const { store, indexes, pipelines } = fakeAtlas({ readyAfterPolls: 2 });
+    await store.add(products);
+    const hits = await store.keywordSearch?.("Is TNT-TRL3 a tent?", [1, 0], 5, t1);
+    expect(hits?.map((h) => h.docId)).toEqual(["trl3"]);
+    expect(hits?.[0].score).toBeCloseTo(vectorScore([1, 0], [0.9, 0.1], "cosine"));
+    expect(hits?.[0]).not.toHaveProperty("embedding");
+
+    const search = indexes.find((i) => i.name === "ragline_search_index");
+    expect(search?.latestDefinition).toEqual(searchIndexDefinition());
+    expect(search?.queryable).toBe(true);
+    expect(pipelines.at(-1)?.[0].$search.compound).toEqual({
+      must: ["tnt", "trl3", "tent"].map((query) => ({ text: { query, path: "text" } })),
+      filter: [{ equals: { path: "tenantId", value: "t1" } }],
+    });
+  });
+
+  it("applies filters, keeps tenants apart and skips questions with no words", async () => {
+    const { store, pipelines } = fakeAtlas({ filterFields: ["kind"] });
+    await store.add(products);
+    const kw = async (
+      text: string,
+      scope = t1,
+      filter?: Record<string, string | string[]>,
+    ) =>
+      (await store.keywordSearch?.(text, [1, 0], 5, scope, { filter }))?.map(
+        (h) => h.docId,
+      );
+    expect(await kw("sku", t1, { kind: "boot" })).toEqual(["boot"]);
+    expect(await kw("sku", t1, { kind: ["tent", "boot"] })).toHaveLength(3);
+    expect(await kw("sku", { tenantId: "t2" })).toEqual([]);
+    const searches = pipelines.length;
+    expect(await kw("what is the")).toEqual([]);
+    expect(pipelines).toHaveLength(searches);
+    await expect(
+      store.keywordSearch?.("sku", [1, 0], 5, t1, { filter: { color: "red" } }),
+    ).rejects.toThrow(/filterFields/);
+  });
+
+  it("adds new filter fields to an existing search index", async () => {
+    const { store, indexUpdates } = fakeAtlas({
+      filterFields: ["inStock"],
+      existingIndex: {
+        name: "ragline_search_index",
+        queryable: true,
+        status: "READY",
+        latestDefinition: searchIndexDefinition(["kind"]),
+      },
+    });
+    await store.keywordSearch?.("tent", [1, 0], 5, t1);
+    expect(indexUpdates).toEqual([searchIndexDefinition(["kind", "inStock"])]);
+  });
+
+  it("runs hybrid queries end to end", async () => {
+    const { store } = fakeAtlas();
+    const rag = createRAG({
+      embedder: {
+        async embed(texts) {
+          return texts.map(() => [1, 0]);
+        },
+      },
+      llm: {
+        async generate() {
+          return "ok";
+        },
+        async *stream() {
+          yield "ok";
+        },
+      },
+      store,
+      hybrid: true,
+      topK: 2,
+    });
+    await store.add(products.map((p) => ({ ...p, tenantId: "default" })));
+    const answer = await rag.query("BOT-RDG");
+    expect(answer.sources.map((s) => [s.docId, s.keywordMatch ?? false])).toContainEqual([
+      "boot",
+      true,
+    ]);
+  });
+
+  it("scores vectors like Atlas for every similarity", () => {
+    expect(vectorScore([1, 0], [1, 0], "cosine")).toBe(1);
+    expect(vectorScore([1, 0], [-1, 0], "cosine")).toBe(0);
+    expect(vectorScore([0, 0], [1, 0], "cosine")).toBe(0);
+    expect(vectorScore([1, 0], [1, 0], "dotProduct")).toBe(1);
+    expect(vectorScore([1, 0], [1, 0], "euclidean")).toBe(1);
+    expect(vectorScore([0, 0], [3, 4], "euclidean")).toBeCloseTo(1 / 6);
   });
 });

@@ -49,6 +49,12 @@ export interface PostgresStoreOptions {
    */
   similarity?: PgSimilarity;
   /**
+   * Postgres text search configuration for hybrid search, i.e. the language
+   * used to split and stem words: "english", "french", "simple" (no stemming)...
+   * @default "english"
+   */
+  textSearchLanguage?: string;
+  /**
    * Create the pgvector extension, the table and its indexes when they do not
    * exist. Turn it off if your app's database user may not create tables, and
    * run `ensureTable()` from a setup script instead.
@@ -64,6 +70,14 @@ export interface PostgresVectorStore extends VectorStore {
    * missing. Safe to call many times.
    */
   ensureTable(dimensions: number): Promise<void>;
+  /** Full-text search for hybrid queries: chunks that contain every word of `text`. */
+  keywordSearch(
+    text: string,
+    embedding: number[],
+    topK: number,
+    scope: StoreScope,
+    options?: SearchOptions,
+  ): Promise<SearchResult[]>;
   /** Lists the stored documents of one tenant, sorted by `docId`, with chunk counts. */
   listDocuments(scope: StoreScope): Promise<DocumentInfo[]>;
   /** Closes the connection pool, if this store opened it (not a `pool` you passed in). */
@@ -155,10 +169,23 @@ function filterSql(filter: SearchOptions["filter"], params: unknown[]): string {
   return clauses.map((c) => ` AND ${c}`).join("");
 }
 
+/**
+ * The full-text expression for hybrid search. The query must use exactly the
+ * same expression as the index, or Postgres cannot use the index.
+ */
+function tsvector(language = "english"): string {
+  return `to_tsvector('${checkIdentifier("text search language", language)}'::regconfig, text)`;
+}
+
 /** The SQL Ragline runs to set up the table. Exported so you can run it yourself. */
 export function tableDefinitionSql(
   dimensions: number,
-  opts: { table?: string; schema?: string; similarity?: PgSimilarity } = {},
+  opts: {
+    table?: string;
+    schema?: string;
+    similarity?: PgSimilarity;
+    textSearchLanguage?: string;
+  } = {},
 ): string[] {
   if (!Number.isInteger(dimensions) || dimensions < 1) {
     throw new Error(`Vector dimensions must be a positive integer, got ${dimensions}.`);
@@ -182,6 +209,7 @@ export function tableDefinitionSql(
     `CREATE INDEX IF NOT EXISTS "${table}_doc_idx" ON ${t} (tenant_id, doc_id)`,
     `CREATE INDEX IF NOT EXISTS "${table}_hash_idx" ON ${t} (tenant_id, content_hash)`,
     `CREATE INDEX IF NOT EXISTS "${table}_metadata_idx" ON ${t} USING gin (metadata jsonb_path_ops)`,
+    `CREATE INDEX IF NOT EXISTS "${table}_text_idx" ON ${t} USING gin (${tsvector(opts.textSearchLanguage)})`,
   ];
   if (dimensions <= MAX_HNSW_DIMENSIONS) {
     const { opclass } = OPERATORS[opts.similarity ?? "cosine"];
@@ -200,7 +228,10 @@ export interface PostgresStoreInternals {
 /** Builds the store on top of a pool getter. `postgresStore()` is the public entry point. */
 export function createPostgresStore(
   internals: PostgresStoreInternals,
-  opts: Pick<PostgresStoreOptions, "table" | "schema" | "similarity" | "autoCreate">,
+  opts: Pick<
+    PostgresStoreOptions,
+    "table" | "schema" | "similarity" | "autoCreate" | "textSearchLanguage"
+  >,
 ): PostgresVectorStore {
   const table = checkIdentifier("table", opts.table ?? "ragline_chunks");
   const schema = checkIdentifier("schema", opts.schema ?? "public");
@@ -209,9 +240,24 @@ export function createPostgresStore(
     throw new Error(`Unknown similarity "${String(similarity)}".`);
   }
   const autoCreate = opts.autoCreate ?? true;
+  const language = checkIdentifier(
+    "text search language",
+    opts.textSearchLanguage ?? "english",
+  );
   const t = `"${schema}"."${table}"`;
   const { op } = OPERATORS[similarity];
   let tableReady: Promise<void> | undefined;
+
+  function toResult(r: Record<string, unknown>): SearchResult {
+    return {
+      id: r.chunk_id as string,
+      docId: r.doc_id as string,
+      text: r.text as string,
+      metadata: parseJson(r.metadata),
+      tenantId: r.tenant_id as string,
+      score: distanceToScore(Number(r.distance), similarity),
+    };
+  }
 
   async function query(text: string, values?: unknown[]) {
     const pool = await internals.getPool();
@@ -245,7 +291,12 @@ export function createPostgresStore(
         { cause: err },
       );
     }
-    for (const sql of tableDefinitionSql(dimensions, { table, schema, similarity })) {
+    for (const sql of tableDefinitionSql(dimensions, {
+      table,
+      schema,
+      similarity,
+      textSearchLanguage: language,
+    })) {
       await query(sql);
     }
   }
@@ -316,14 +367,32 @@ export function createPostgresStore(
          LIMIT $${params.length}`,
         params,
       );
-      return rows.map((r) => ({
-        id: r.chunk_id as string,
-        docId: r.doc_id as string,
-        text: r.text as string,
-        metadata: parseJson(r.metadata),
-        tenantId: r.tenant_id as string,
-        score: distanceToScore(Number(r.distance), similarity),
-      }));
+      return rows.map(toResult);
+    },
+
+    async keywordSearch(
+      text: string,
+      embedding: number[],
+      topK: number,
+      scope: StoreScope,
+      options: SearchOptions = {},
+    ): Promise<SearchResult[]> {
+      const tenantId = requireTenant(scope);
+      if (autoCreate) await ensureOnce(embedding.length);
+      const params: unknown[] = [toVector(embedding), tenantId, text];
+      const where = filterSql(options.filter, params);
+      params.push(topK);
+      // plainto_tsquery: every word must match, and the text is never parsed as operators.
+      const words = `plainto_tsquery('${language}'::regconfig, $3)`;
+      const { rows } = await query(
+        `SELECT chunk_id, doc_id, text, metadata, tenant_id, embedding ${op} $1::vector AS distance
+         FROM ${t}
+         WHERE tenant_id = $2 AND ${tsvector(language)} @@ ${words}${where}
+         ORDER BY ts_rank_cd(${tsvector(language)}, ${words}) DESC
+         LIMIT $${params.length}`,
+        params,
+      );
+      return rows.map(toResult);
     },
 
     async findEmbeddings(

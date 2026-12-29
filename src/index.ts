@@ -5,6 +5,7 @@ import { createFileLoader } from "./loaders/files";
 import { RaglineError } from "./errors";
 import { estimateTokens, mapWithConcurrency, RateLimiter } from "./guards";
 import { matchesFilter, validateFilter } from "./filter";
+import { fuseResults } from "./hybrid";
 import { buildMessages, buildRewriteMessages } from "./prompt";
 import type {
   Chunk,
@@ -43,6 +44,7 @@ export {
   SYSTEM_PROMPT,
 } from "./prompt";
 export { matchesFilter, validateFilter } from "./filter";
+export { fuseResults } from "./hybrid";
 export { RaglineError, redactSecrets } from "./errors";
 export type { RaglineErrorCode } from "./errors";
 
@@ -92,6 +94,14 @@ export interface RAGConfig {
    * @default 1 // keep every result
    */
   maxScoreGap?: number;
+  /**
+   * Hybrid search: run a keyword search next to the vector search and merge
+   * the results, so exact words such as product codes, names or error codes
+   * are found even when their meaning is not distinctive. The store must
+   * support it (all built-in stores do). Can be overridden per call.
+   * @default false
+   */
+  hybrid?: boolean;
   /**
    * Maximum number of texts sent in one embedding request.
    * @default 96
@@ -186,6 +196,8 @@ export interface QueryOptions {
    * `RAGConfig.maxScoreGap`.
    */
   maxScoreGap?: number;
+  /** Run a hybrid (keyword and vector) search. Overrides `RAGConfig.hybrid`. */
+  hybrid?: boolean;
   /**
    * Only search chunks whose metadata matches every field. A list means "any
    * of these". With `mongoStore`, list the fields in its `filterFields`.
@@ -282,6 +294,18 @@ export function createRAG(config: RAGConfig): RAG {
   const defaultTopK = config.topK ?? 4;
   const defaultMinScore = config.minScore ?? 0;
   const defaultMaxGap = config.maxScoreGap ?? 1;
+  const defaultHybrid = config.hybrid ?? false;
+
+  /** The store's keyword search, or an error explaining that hybrid search is unavailable. */
+  function requireKeywordSearch(): NonNullable<VectorStore["keywordSearch"]> {
+    const keywordSearch = config.store.keywordSearch?.bind(config.store);
+    if (!keywordSearch) {
+      throw new Error(
+        "This store does not support hybrid search: it has no keywordSearch() method.",
+      );
+    }
+    return keywordSearch;
+  }
   const batchSize = config.embedBatchSize ?? 96;
   const concurrency = config.embedConcurrency ?? 4;
   const tenantId = config.tenantId ?? DEFAULT_TENANT;
@@ -301,6 +325,7 @@ export function createRAG(config: RAGConfig): RAG {
   assertPositiveInt("topK", defaultTopK);
   assertScore("minScore", defaultMinScore);
   assertScore("maxScoreGap", defaultMaxGap);
+  if (defaultHybrid) requireKeywordSearch();
   assertPositiveInt("embedBatchSize", batchSize);
   assertPositiveInt("embedConcurrency", concurrency);
   for (const [name, value] of Object.entries(limits)) {
@@ -468,18 +493,29 @@ export function createRAG(config: RAGConfig): RAG {
     const maxGap = opts.maxScoreGap ?? defaultMaxGap;
     assertScore("maxScoreGap", maxGap);
     const filter = opts.filter === undefined ? undefined : validateFilter(opts.filter);
+    const hybrid = opts.hybrid ?? defaultHybrid;
+    const keywordSearch = hybrid ? requireKeywordSearch() : undefined;
     const history = recentHistory(opts.history);
     queryLimiter.take("queries");
 
     const search = await searchQuestion(question, history, opts.rewriteQuestion ?? true);
     const [queryVector] = await config.embedder.embed([search]);
-    const found = await config.store.search(queryVector, topK, scope, { filter });
+    const found = keywordSearch
+      ? fuseResults(
+          ...(await Promise.all([
+            config.store.search(queryVector, topK, scope, { filter }),
+            keywordSearch(search, queryVector, topK, scope, { filter }),
+          ])),
+          topK,
+        )
+      : await config.store.search(queryVector, topK, scope, { filter });
     // Checked again here, so a store that ignores the filter cannot leak other data.
+    // Exact keyword matches are kept even when their meaning scores low.
     const matching = found.filter(
-      (s) => s.score >= minScore && matchesFilter(s.metadata, filter),
+      (s) => matchesFilter(s.metadata, filter) && (s.keywordMatch || s.score >= minScore),
     );
     const best = Math.max(...matching.map((s) => s.score));
-    const sources = matching.filter((s) => best - s.score <= maxGap);
+    const sources = matching.filter((s) => s.keywordMatch || best - s.score <= maxGap);
 
     const messages = buildMessages(question, sources, history);
     if (opts.stream) {

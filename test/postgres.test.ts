@@ -82,6 +82,7 @@ describe("postgresStore", () => {
       `${table}_hash_idx`,
       `${table}_metadata_idx`,
       `${table}_pkey`,
+      `${table}_text_idx`,
     ]);
   });
 
@@ -205,6 +206,89 @@ describe("postgresStore", () => {
     const store = postgresStore({ pool, table: newTable() });
     await expect(store.add([chunk("a#0", [1, Number.NaN, 0])])).rejects.toThrow(
       /finite numbers/,
+    );
+  });
+});
+
+describe("postgresStore keywordSearch", () => {
+  const catalog = [
+    {
+      docId: "alp2",
+      text: "Alpine 2 Tent, SKU TNT-ALP2, rated to -20 °C.",
+      metadata: { kind: "tent" },
+    },
+    {
+      docId: "trl3",
+      text: "Trailhead 3 Tent, SKU TNT-TRL3, three seasons.",
+      metadata: { kind: "tent" },
+    },
+    {
+      docId: "boot",
+      text: "Ridge hiking boots, SKU BOT-RDG, waterproof.",
+      metadata: { kind: "boot" },
+    },
+  ];
+
+  it("finds exact codes and stemmed words, with vector scores", async () => {
+    const table = newTable();
+    const store = postgresStore({ pool, table });
+    await createRAG({ embedder, llm, store }).ingest(catalog);
+    const kw = async (text: string, filter?: Record<string, string>) =>
+      (
+        await store.keywordSearch?.(
+          text,
+          [1, 0.01, 0.01],
+          5,
+          { tenantId: "default" },
+          {
+            filter,
+          },
+        )
+      )?.map((r) => r.docId);
+
+    expect(await kw("TNT-TRL3")).toEqual(["trl3"]);
+    expect(await kw("boot")).toEqual(["boot"]); // "boots" is stemmed to "boot"
+    expect(await kw("tents")).toEqual(expect.arrayContaining(["alp2", "trl3"]));
+    expect(await kw("tent waterproof")).toEqual([]); // every word must match
+    expect(await kw("tent", { kind: "boot" })).toEqual([]);
+    expect(await kw("the a of")).toEqual([]); // only stop words
+    expect(await kw("'); DROP TABLE x; --")).toEqual([]);
+
+    const [hit] =
+      (await store.keywordSearch?.("TNT-ALP2", [1, 0.01, 0.01], 5, {
+        tenantId: "default",
+      })) ?? [];
+    expect(hit.score).toBeGreaterThan(0.9);
+
+    const { rows } = await db.query<{ indexname: string }>(
+      "SELECT indexname FROM pg_indexes WHERE tablename = $1 AND indexname LIKE '%text%'",
+      [table],
+    );
+    expect(rows).toEqual([{ indexname: `${table}_text_idx` }]);
+  });
+
+  it("runs hybrid queries end to end", async () => {
+    const rag = createRAG({
+      embedder,
+      llm,
+      store: postgresStore({ pool, table: newTable() }),
+      hybrid: true,
+      topK: 2,
+    });
+    await rag.ingest(catalog);
+    const answer = await rag.query("Is TNT-TRL3 a tent?");
+    expect(answer.sources[0].docId).toBe("trl3");
+    expect(answer.sources[0].keywordMatch).toBe(true);
+  });
+
+  it("uses the configured text search language", async () => {
+    expect(
+      tableDefinitionSql(3, { textSearchLanguage: "french" }).some((s) =>
+        s.includes("to_tsvector('french'::regconfig, text)"),
+      ),
+    ).toBe(true);
+    expect(() => postgresStore({ pool, textSearchLanguage: "x'; --" })).toThrow(
+      /Invalid text search language/,
     );
   });
 });

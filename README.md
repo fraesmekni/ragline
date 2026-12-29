@@ -53,7 +53,7 @@ Most RAG tooling is Python-first, and the JavaScript options are large framework
 
 - **Your database, not a new one.** MongoDB Atlas and PostgreSQL (pgvector, including Supabase and Neon) are built in, so your app adds RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
 - **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI, or to [any AI SDK model](#any-model-with-the-vercel-ai-sdk) such as Claude or Gemini, is two lines.
-- **Built for real chats.** [Follow-up questions](#follow-up-questions), [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
+- **Built for real chats.** [Follow-up questions](#follow-up-questions), [hybrid search](#hybrid-search) for exact words such as product codes, [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
 - **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
 - **Safe by default.** Tenant isolation enforced in the store, retrieved text kept out of the system prompt, cost and rate limits on every pipeline, secrets masked in errors.
 - **Cheap to run.** Embeddings are cached, so re-ingesting unchanged documents costs nothing.
@@ -307,6 +307,29 @@ const rag = createRAG({ embedder, store, llm, minScore: 0.72, maxScoreGap: 0.08 
 
 Look at the scores on your own data to choose the values (the demo has a `pnpm scores "question"` script for this). If nothing passes, the model answers that it doesn't know.
 
+## Hybrid search
+
+Vector search finds text with the same meaning, but it can miss exact words: product codes, names, error codes. Hybrid search runs a keyword search next to it and merges both result lists:
+
+```ts
+const rag = createRAG({ embedder, store, llm, hybrid: true });
+
+await rag.query("Is TNT-TRL3 waterproof?"); // the TNT-TRL3 page comes first
+await rag.query("Which tent is warmest?", { hybrid: false }); // or per call
+```
+
+The keyword search returns chunks that contain **every** word of the question (ignoring words such as "the" and plurals), so it is precise: it shines on codes and names, and stays out of the way for long natural questions, where vector search does the work. Results are merged with Reciprocal Rank Fusion. Every source keeps its 0 to 1 vector `score`; the ones found by the keyword search are marked `keywordMatch: true` and are kept even below `minScore`, because they match exactly.
+
+Each built-in store uses its own full-text search, with no extra setup:
+
+| Store    | Keyword search                                                                                                                             |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Postgres | Built-in full-text search, with a GIN index created for you. Set the language with `textSearchLanguage` (default `"english"`).             |
+| MongoDB  | Atlas Search. Ragline creates a search index on the first hybrid query. Set the language with `textAnalyzer` (default `"lucene.english"`). |
+| Memory   | A simple tokenizer, for tests and demos.                                                                                                   |
+
+On a free Atlas cluster (M0), you can have 3 search indexes in total, and each collection uses 2 with hybrid search (vector and text). With `autoCreateIndex: false`, run `await store.ensureSearchIndex()` once from your setup script, next to `ensureIndex()`.
+
 ## Managing documents
 
 ```ts
@@ -382,7 +405,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas, Postgres (unreleased) and in-memory stores, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: hybrid search (keywords and vectors), reranking, and more providers. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas, Postgres (unreleased) and in-memory stores, hybrid search (unreleased), text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

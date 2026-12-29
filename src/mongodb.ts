@@ -1,4 +1,8 @@
-export { mongoStore, vectorIndexDefinition } from "./stores/mongodb";
+export {
+  mongoStore,
+  searchIndexDefinition,
+  vectorIndexDefinition,
+} from "./stores/mongodb";
 export type {
   MongoChunkDocument,
   MongoStoreOptions,

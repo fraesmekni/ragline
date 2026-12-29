@@ -1,6 +1,6 @@
 {
   "name": "@faresmekni/ragline",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Add chat-with-your-data (RAG) to any Node app in about 10 lines. TypeScript-first, pluggable embedders, vector stores and LLMs.",
   "type": "module",
   "license": "MIT",

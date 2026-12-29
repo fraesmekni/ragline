@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, or free local models with Ollama and no API key. No Python, no framework, zero runtime dependencies.
+**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, any Vercel AI SDK model (Claude, Gemini, Mistral...), or free local models with Ollama and no API key. Hybrid search finds exact words like product codes too. No Python, no framework, zero runtime dependencies.
 
 <!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
@@ -405,7 +405,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.2: OpenAI and Ollama providers, any Vercel AI SDK model (unreleased), MongoDB Atlas, Postgres (unreleased) and in-memory stores, hybrid search (unreleased), text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.3: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

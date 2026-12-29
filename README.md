@@ -221,7 +221,13 @@ Every source has a `score` from 0 to 1. Set `minScore` to drop sources that are 
 const rag = createRAG({ embedder, store, llm, minScore: 0.7 }); // or per query: { minScore: 0.7 }
 ```
 
-Around 0.7 is a good starting point for OpenAI embeddings; check the scores on your own data and adjust. If nothing passes, the model answers that it doesn't know.
+With OpenAI embeddings, scores for text on the same topic tend to sit close together (often 0.6 to 0.9), so a fixed threshold alone is coarse. Add `maxScoreGap` to also drop sources far below the best match. It adapts to each question:
+
+```ts
+const rag = createRAG({ embedder, store, llm, minScore: 0.72, maxScoreGap: 0.08 });
+```
+
+Look at the scores on your own data to choose the values (the demo has a `pnpm scores "question"` script for this). If nothing passes, the model answers that it doesn't know.
 
 ## Managing documents
 

@@ -74,6 +74,41 @@ describe("query: minScore", () => {
   });
 });
 
+describe("query: maxScoreGap", () => {
+  // Query "tent price": alpine has both words (score 1), trail only "price"
+  // (0.75), faq neither (0).
+  it("drops results far below the best match", async () => {
+    const { rag } = await setup();
+    const all = await rag.query("tent price", { topK: 3 });
+    expect(all.sources.map((s) => s.docId)).toEqual(["alpine", "trail", "faq"]);
+
+    const close = await rag.query("tent price", { topK: 3, maxScoreGap: 0.3 });
+    expect(close.sources.map((s) => s.docId)).toEqual(["alpine", "trail"]);
+
+    const best = await rag.query("tent price", { topK: 3, maxScoreGap: 0.2 });
+    expect(best.sources.map((s) => s.docId)).toEqual(["alpine"]);
+  });
+
+  it("applies after minScore and filters, and handles no results", async () => {
+    const { rag } = await setup();
+    const { sources } = await rag.query("tent price", {
+      topK: 3,
+      filter: { category: ["boots", "faq"] },
+      maxScoreGap: 0.2,
+    });
+    expect(sources.map((s) => s.docId)).toEqual(["trail"]);
+    const none = await rag.query("tent", { minScore: 1, maxScoreGap: 0 });
+    expect(none.sources).toEqual([]);
+  });
+
+  it("validates the value", async () => {
+    const { rag } = await setup();
+    await expect(rag.query("tent", { maxScoreGap: 2 })).rejects.toThrow(
+      /maxScoreGap must be between 0 and 1/,
+    );
+  });
+});
+
 describe("query: filter", () => {
   it("only searches matching chunks", async () => {
     const { rag } = await setup();

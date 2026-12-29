@@ -86,6 +86,13 @@ export interface RAGConfig {
    */
   minScore?: number;
   /**
+   * Drops retrieved chunks that score more than this below the best match,
+   * from 0 to 1. Unlike `minScore`, it adapts to each question: a clear best
+   * match pushes out the loosely related rest. Can be overridden per call.
+   * @default 1 // keep every result
+   */
+  maxScoreGap?: number;
+  /**
    * Maximum number of texts sent in one embedding request.
    * @default 96
    */
@@ -174,6 +181,11 @@ export interface QueryOptions {
   stream?: boolean;
   /** Drops chunks scoring below this, from 0 to 1. Overrides `RAGConfig.minScore`. */
   minScore?: number;
+  /**
+   * Drops chunks scoring more than this below the best match. Overrides
+   * `RAGConfig.maxScoreGap`.
+   */
+  maxScoreGap?: number;
   /**
    * Only search chunks whose metadata matches every field. A list means "any
    * of these". With `mongoStore`, list the fields in its `filterFields`.
@@ -269,6 +281,7 @@ export function createRAG(config: RAGConfig): RAG {
   const loader = config.loader ?? createFileLoader();
   const defaultTopK = config.topK ?? 4;
   const defaultMinScore = config.minScore ?? 0;
+  const defaultMaxGap = config.maxScoreGap ?? 1;
   const batchSize = config.embedBatchSize ?? 96;
   const concurrency = config.embedConcurrency ?? 4;
   const tenantId = config.tenantId ?? DEFAULT_TENANT;
@@ -286,7 +299,8 @@ export function createRAG(config: RAGConfig): RAG {
 
   if (!tenantId.trim()) throw new Error("tenantId must not be empty.");
   assertPositiveInt("topK", defaultTopK);
-  assertScore(defaultMinScore);
+  assertScore("minScore", defaultMinScore);
+  assertScore("maxScoreGap", defaultMaxGap);
   assertPositiveInt("embedBatchSize", batchSize);
   assertPositiveInt("embedConcurrency", concurrency);
   for (const [name, value] of Object.entries(limits)) {
@@ -450,7 +464,9 @@ export function createRAG(config: RAGConfig): RAG {
     const topK = opts.topK ?? defaultTopK;
     assertPositiveInt("topK", topK);
     const minScore = opts.minScore ?? defaultMinScore;
-    assertScore(minScore);
+    assertScore("minScore", minScore);
+    const maxGap = opts.maxScoreGap ?? defaultMaxGap;
+    assertScore("maxScoreGap", maxGap);
     const filter = opts.filter === undefined ? undefined : validateFilter(opts.filter);
     const history = recentHistory(opts.history);
     queryLimiter.take("queries");
@@ -459,9 +475,11 @@ export function createRAG(config: RAGConfig): RAG {
     const [queryVector] = await config.embedder.embed([search]);
     const found = await config.store.search(queryVector, topK, scope, { filter });
     // Checked again here, so a store that ignores the filter cannot leak other data.
-    const sources = found.filter(
+    const matching = found.filter(
       (s) => s.score >= minScore && matchesFilter(s.metadata, filter),
     );
+    const best = Math.max(...matching.map((s) => s.score));
+    const sources = matching.filter((s) => best - s.score <= maxGap);
 
     const messages = buildMessages(question, sources, history);
     if (opts.stream) {
@@ -537,9 +555,9 @@ export function createRAG(config: RAGConfig): RAG {
   };
 }
 
-function assertScore(value: number): void {
+function assertScore(name: string, value: number): void {
   if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
-    throw new Error(`minScore must be between 0 and 1, got ${value}.`);
+    throw new Error(`${name} must be between 0 and 1, got ${value}.`);
   }
 }
 

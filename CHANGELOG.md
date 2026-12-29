@@ -15,7 +15,8 @@ All notable changes to this project are documented here. The format follows
 - Metadata filters: `query(q, { filter: { category: "tents", inStock: true } })`. With
   MongoDB, list the fields in `mongoStore({ filterFields })`; Ragline adds them to the
   vector index, and updates an existing index.
-- Relevance threshold: `minScore`, in `createRAG()` or per query.
+- Relevance thresholds, in `createRAG()` or per query: `minScore` drops weak sources, and
+  `maxScoreGap` drops sources far below the best match.
 - `rag.deleteDocument(docId)` and `rag.listDocuments()`.
 
 ### Changed

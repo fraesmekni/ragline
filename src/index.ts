@@ -178,10 +178,29 @@ export interface TextInput {
 }
 
 /**
- * What `ingest()` accepts: a file or folder path, raw text, or many texts at
- * once (e.g. records from a database), which are embedded in batches.
+ * A file already in memory, e.g. an upload, an S3 object or an email
+ * attachment. It is parsed like a file on disk, by the extension of `filename`.
  */
-export type IngestSource = string | TextInput | TextInput[];
+export interface FileInput {
+  /** The file's content, e.g. `new Uint8Array(await file.arrayBuffer())` or a Buffer. */
+  bytes: Uint8Array | ArrayBuffer;
+  /** The file name, whose extension picks the parser: "handbook.pdf", "faq.md". */
+  filename: string;
+  /**
+   * Identifies the document. Ingesting again with the same `docId` replaces it.
+   * @default filename
+   */
+  docId?: string;
+  /** Extra fields stored with every chunk, e.g. `{ uploadedBy: "ana" }`. */
+  metadata?: Record<string, unknown>;
+}
+
+/**
+ * What `ingest()` accepts: a file or folder path, raw text, many texts at
+ * once (e.g. records from a database), which are embedded in batches, or a
+ * file in memory.
+ */
+export type IngestSource = string | TextInput | TextInput[] | FileInput;
 
 /** Per-call options for `query()`. */
 export interface QueryOptions {
@@ -239,6 +258,7 @@ export interface RAG {
    * @example await rag.ingest("./docs");
    * @example await rag.ingest({ text: "Refunds take 5 days.", docId: "faq" });
    * @example await rag.ingest(products.map((p) => ({ docId: `product:${p.sku}`, text: p.description })));
+   * @example await rag.ingest({ bytes: await file.arrayBuffer(), filename: file.name });
    */
   ingest(source: IngestSource): Promise<IngestResult>;
   /**
@@ -401,6 +421,9 @@ export function createRAG(config: RAGConfig): RAG {
       }
       return loader.load(source);
     }
+    if (!Array.isArray(source) && source && "bytes" in source) {
+      return { docs: [await loadFileInput(source)], skipped: [] };
+    }
     const inputs = Array.isArray(source) ? source : [source];
     let total = 0;
     const seen = new Set<string>();
@@ -425,6 +448,37 @@ export function createRAG(config: RAGConfig): RAG {
       );
     }
     return { docs, skipped: [] };
+  }
+
+  async function loadFileInput(input: FileInput): Promise<LoadedDoc> {
+    const { bytes, filename } = input;
+    if (!(bytes instanceof Uint8Array || bytes instanceof ArrayBuffer)) {
+      throw new Error(
+        "ingest({ bytes }) expects a Uint8Array, a Buffer or an ArrayBuffer.",
+      );
+    }
+    if (typeof filename !== "string" || !filename.trim()) {
+      throw new Error('ingest({ bytes }) needs a filename, e.g. "handbook.pdf".');
+    }
+    if (!loader.loadBytes) {
+      throw new Error(
+        "This loader cannot load files from memory: it has no loadBytes().",
+      );
+    }
+    const doc = await loader.loadBytes(
+      bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes),
+      filename,
+      input.docId ?? filename,
+    );
+    if (doc.text.length > limits.maxTextLength) {
+      throw new RaglineError(
+        "LIMIT_EXCEEDED",
+        `Text is ${doc.text.length} characters, over the limit of ${limits.maxTextLength}.`,
+      );
+    }
+    return input.metadata
+      ? { ...doc, metadata: { ...doc.metadata, ...input.metadata } }
+      : doc;
   }
 
   function checkQuestion(question: string): void {

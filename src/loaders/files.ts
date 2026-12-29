@@ -51,15 +51,35 @@ export function createFileLoader(opts: FileLoaderOptions = {}): Loader {
   const maxFileBytes = opts.maxFileBytes ?? 20_000_000;
   const maxFiles = opts.maxFiles ?? 1000;
 
-  async function readDoc(file: string, parser: FileParser): Promise<LoadedDoc> {
-    const docId = toDocId(file);
-    const parsed = await parser(await readFile(file), docId);
+  async function parse(
+    bytes: Uint8Array,
+    docId: string,
+    source: string,
+    parser: FileParser,
+  ): Promise<LoadedDoc> {
+    const parsed = await parser(bytes, docId);
     return {
       docId,
       text: parsed.text,
-      metadata: { ...parsed.metadata, source: docId },
+      metadata: { ...parsed.metadata, source },
       ...(parsed.sections ? { sections: parsed.sections } : {}),
     };
+  }
+
+  async function readDoc(file: string, parser: FileParser): Promise<LoadedDoc> {
+    const docId = toDocId(file);
+    return parse(await readFile(file), docId, docId, parser);
+  }
+
+  function parserFor(name: string): FileParser {
+    const parser = parsers.get(extname(name).toLowerCase());
+    if (!parser) {
+      throw new Error(
+        `Unsupported file type "${extname(name) || "(none)"}" for "${name}". ` +
+          `Supported: ${[...parsers.keys()].join(", ")}.`,
+      );
+    }
+    return parser;
   }
 
   async function walk(
@@ -117,13 +137,7 @@ export function createFileLoader(opts: FileLoaderOptions = {}): Loader {
         return { docs, skipped };
       }
 
-      const parser = parsers.get(extname(path).toLowerCase());
-      if (!parser) {
-        throw new Error(
-          `Unsupported file type "${extname(path) || "(none)"}" for "${path}". ` +
-            `Supported: ${[...parsers.keys()].join(", ")}.`,
-        );
-      }
+      const parser = parserFor(path);
       if (info.size > maxFileBytes) {
         throw new Error(`File too large (over ${maxFileBytes} bytes): "${path}".`);
       }
@@ -132,6 +146,21 @@ export function createFileLoader(opts: FileLoaderOptions = {}): Loader {
       } catch (err) {
         if (err instanceof SkipFileError) {
           throw new Error(`Cannot load "${path}": ${err.message}.`, { cause: err });
+        }
+        throw err;
+      }
+    },
+
+    async loadBytes(bytes: Uint8Array, filename: string, docId: string) {
+      const parser = parserFor(filename);
+      if (bytes.byteLength > maxFileBytes) {
+        throw new Error(`File too large (over ${maxFileBytes} bytes): "${filename}".`);
+      }
+      try {
+        return await parse(bytes, docId, filename, parser);
+      } catch (err) {
+        if (err instanceof SkipFileError) {
+          throw new Error(`Cannot load "${filename}": ${err.message}.`, { cause: err });
         }
         throw err;
       }

@@ -1,6 +1,6 @@
 {
   "name": "@faresmekni/ragline",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Add chat-with-your-data (RAG) to any Node app in about 10 lines. TypeScript-first, pluggable embedders, vector stores and LLMs.",
   "type": "module",
   "license": "MIT",
@@ -20,6 +20,7 @@
     "embeddings",
     "vector-search",
     "openai",
+    "ollama",
     "mongodb",
     "typescript"
   ],
@@ -49,6 +50,16 @@
       "require": {
         "types": "./dist/openai.d.cts",
         "default": "./dist/openai.cjs"
+      }
+    },
+    "./ollama": {
+      "import": {
+        "types": "./dist/ollama.d.ts",
+        "default": "./dist/ollama.js"
+      },
+      "require": {
+        "types": "./dist/ollama.d.cts",
+        "default": "./dist/ollama.cjs"
       }
     },
     "./memory": {

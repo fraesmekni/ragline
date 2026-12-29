@@ -4,9 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-29
 
 ### Added
+
+- Ollama provider (`@faresmekni/ragline/ollama`): free local embedders and chat models,
+  no API key. Clear errors when Ollama is not running or a model is not pulled.
+- Ollama falls back to the CPU when the model crashes on the GPU, and stays there
+  (`gpu: false` to always use the CPU, `cpuFallback: false` to turn it off).
+- The demo runs on Ollama with `RAG_PROVIDER=ollama`, embedding in small batches.
 
 - Follow-up questions: `query(q, { history })`. The question is rewritten into a standalone
   one before the search, and the answer sees the conversation. Limited to the last 10
@@ -48,4 +54,5 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.2.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.0
 [0.1.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.1.0

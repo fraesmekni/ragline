@@ -180,6 +180,64 @@ for await (const token of textStream) {
 }
 ```
 
+## Follow-up questions
+
+Pass the conversation so far as `history`, so questions like "how much is it?" work. Ragline rewrites the follow-up into a standalone question before searching (one short extra LLM call), and the answer sees the conversation.
+
+```ts
+const history = [
+  { role: "user", content: "Do you sell a tent for winter camping?" },
+  { role: "assistant", content: "Yes, the Alpine 2 Tent [1]." },
+];
+const answer = await rag.query("How much is it?", { history });
+```
+
+Only the last 10 messages (and 20,000 characters) are used, so a long chat never grows the prompt without bound. Change it with `limits.maxHistoryMessages` and `limits.maxHistoryLength`.
+
+## Filtering by metadata
+
+Search only the chunks whose metadata matches, e.g. one category, in-stock products, or one user's files. A list means "any of these".
+
+```ts
+await rag.query("Which tent is best for snow?", {
+  filter: { category: "tents", inStock: true },
+});
+await rag.query("What's on sale?", { filter: { category: ["tents", "boots"] } });
+```
+
+With MongoDB, declare the fields you filter on, so they are added to the vector index (Ragline updates an existing index for you):
+
+```ts
+mongoStore({ uri, collection: "knowledge", filterFields: ["category", "inStock"] });
+```
+
+The filter runs inside the vector search, so it stays fast. Filters can only match fields inside `metadata`, never the tenant.
+
+## Relevance threshold
+
+Every source has a `score` from 0 to 1. Set `minScore` to drop sources that are only loosely related, so users don't see irrelevant citations:
+
+```ts
+const rag = createRAG({ embedder, store, llm, minScore: 0.7 }); // or per query: { minScore: 0.7 }
+```
+
+With OpenAI embeddings, scores for text on the same topic tend to sit close together (often 0.6 to 0.9), so a fixed threshold alone is coarse. Add `maxScoreGap` to also drop sources far below the best match. It adapts to each question:
+
+```ts
+const rag = createRAG({ embedder, store, llm, minScore: 0.72, maxScoreGap: 0.08 });
+```
+
+Look at the scores on your own data to choose the values (the demo has a `pnpm scores "question"` script for this). If nothing passes, the model answers that it doesn't know.
+
+## Managing documents
+
+```ts
+await rag.listDocuments(); // [{ docId: "docs/shipping.md", chunks: 3 }, ...]
+await rag.deleteDocument("products/TNT-ALP2"); // e.g. a discontinued product
+```
+
+To update a document, ingest it again with the same `docId`: the old version is replaced.
+
 ## Multi-tenant apps
 
 Set `tenantId` and every ingest and query is scoped to that tenant. Tenants never see each other's data, and leaving `tenantId` out does not bypass the check: it uses a separate `"default"` tenant.

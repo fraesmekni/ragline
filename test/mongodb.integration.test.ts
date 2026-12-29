@@ -109,3 +109,73 @@ describe.skipIf(!uri)("mongoStore against Atlas", () => {
     }
   });
 });
+
+describe.skipIf(!uri)("mongoStore filters against Atlas", () => {
+  const db = "ragline_test";
+  const collection = `chunks_${randomBytes(4).toString("hex")}`;
+  // The first store creates a plain index; the second adds a filter field,
+  // which makes Ragline update the existing index on Atlas.
+  const plain = mongoStore({ uri, db, collection });
+  const filtered = mongoStore({ uri, db, collection, filterFields: ["kind"] });
+
+  afterAll(async () => {
+    await plain.close();
+    await filtered.close();
+    const client = new MongoClient(uri as string);
+    try {
+      await client.db(db).collection(collection).drop();
+    } finally {
+      await client.close();
+    }
+  });
+
+  const waitFor = async <T>(fn: () => Promise<T>, ok: (v: T) => boolean): Promise<T> => {
+    for (let i = 0; i < 60; i++) {
+      try {
+        const v = await fn();
+        if (ok(v)) return v;
+      } catch {
+        // the index may still be rebuilding
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return fn();
+  };
+
+  it("adds filter fields to an existing index, filters, lists and deletes", async () => {
+    const first = createRAG({ embedder, llm, store: plain });
+    await first.ingest([
+      { docId: "cat", text: "Cats are independent.", metadata: { kind: "pet" } },
+      { docId: "dog", text: "Dogs are loyal.", metadata: { kind: "pet" } },
+      { docId: "catfish", text: "Catfish live in rivers.", metadata: { kind: "wild" } },
+    ]);
+
+    const rag = createRAG({ embedder, llm, store: filtered });
+    await filtered.ensureIndex(4); // updates the index and waits until it is ready
+
+    const wild = await waitFor(
+      () => rag.query("cat", { topK: 5, filter: { kind: "wild" } }),
+      (a) => a.sources.length === 1,
+    );
+    expect(wild.sources.map((s) => s.docId)).toEqual(["catfish"]);
+
+    const pets = await rag.query("cat", { topK: 5, filter: { kind: ["pet"] } });
+    expect(pets.sources.map((s) => s.docId).sort()).toEqual(["cat", "dog"]);
+
+    // Scores are on a 0 to 1 scale, so minScore drops the weak match.
+    const strong = await rag.query("cat", {
+      topK: 5,
+      filter: { kind: "pet" },
+      minScore: 0.9,
+    });
+    expect(strong.sources.map((s) => s.docId)).toEqual(["cat"]);
+
+    expect(await rag.listDocuments()).toEqual([
+      { docId: "cat", chunks: 1 },
+      { docId: "catfish", chunks: 1 },
+      { docId: "dog", chunks: 1 },
+    ]);
+    await rag.deleteDocument("dog");
+    expect((await rag.listDocuments()).map((d) => d.docId)).toEqual(["cat", "catfish"]);
+  });
+});

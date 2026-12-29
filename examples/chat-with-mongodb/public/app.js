@@ -5,6 +5,8 @@ const thread = document.getElementById("thread");
 const form = document.getElementById("ask");
 const input = document.getElementById("question");
 const button = document.getElementById("send");
+// The conversation so far, sent with each question so follow-ups make sense.
+const history = [];
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -71,7 +73,7 @@ async function ask(question) {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, history }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
@@ -87,6 +89,11 @@ async function ask(question) {
     }
     bubble.classList.remove("thinking");
     renderSources(bubble, sources);
+    history.push(
+      { role: "user", content: question },
+      { role: "assistant", content: answer },
+    );
+    history.splice(0, history.length - 10); // the server only uses the last 10 anyway
   } catch (err) {
     bubble.classList.remove("thinking");
     bubble.classList.add("error");

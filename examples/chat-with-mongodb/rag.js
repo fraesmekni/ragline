@@ -14,5 +14,9 @@ export const rag = createRAG({
     collection: "knowledge",
   }),
   llm: openAI.chat("gpt-4o-mini", { maxOutputTokens: 600 }),
+  // Hide loosely related sources. Scores go from 0 to 1; these values were
+  // tuned on this demo's data with `pnpm scores "a question"`.
+  minScore: 0.72, // below this, a source is too weak to show
+  maxScoreGap: 0.08, // or when it is this far below the best match
   limits: { maxQueriesPerMinute: 60, maxQuestionLength: 1000 },
 });

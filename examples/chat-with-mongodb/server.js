@@ -14,7 +14,7 @@ app.use((_req, res, next) => {
   });
   next();
 });
-app.use(express.json({ limit: "10kb" }));
+app.use(express.json({ limit: "64kb" }));
 app.use(express.static(fileURLToPath(new URL("./public", import.meta.url))));
 
 /** Server-sent event: one named event with a JSON payload. */
@@ -36,10 +36,13 @@ function publicSource(s, i) {
 app.post("/api/chat", async (req, res) => {
   const question = typeof req.body?.question === "string" ? req.body.question.trim() : "";
   if (!question) return res.status(400).json({ error: "Ask a question." });
+  // The conversation so far, so follow-ups like "how much is it?" work.
+  // Ragline validates it and keeps only the most recent messages.
+  const history = Array.isArray(req.body?.history) ? req.body.history : [];
 
   let answer;
   try {
-    answer = await rag.query(question, { stream: true });
+    answer = await rag.query(question, { stream: true, history });
   } catch (err) {
     if (err instanceof RaglineError && err.code === "RATE_LIMITED") {
       return res
@@ -48,6 +51,9 @@ app.post("/api/chat", async (req, res) => {
     }
     if (err instanceof RaglineError && err.code === "LIMIT_EXCEEDED") {
       return res.status(400).json({ error: "That question is too long." });
+    }
+    if (err instanceof Error && /history/.test(err.message)) {
+      return res.status(400).json({ error: "Invalid conversation history." });
     }
     console.error(err);
     return res.status(500).json({ error: "Something went wrong." });

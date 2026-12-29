@@ -1,6 +1,13 @@
 import { MongoClient } from "mongodb";
 import type { Collection, Document } from "mongodb";
-import type { Chunk, SearchResult, StoreScope, VectorStore } from "../types";
+import type {
+  Chunk,
+  DocumentInfo,
+  SearchOptions,
+  SearchResult,
+  StoreScope,
+  VectorStore,
+} from "../types";
 import { redactSecrets } from "../errors";
 import { requireTenant } from "./scope";
 
@@ -41,6 +48,14 @@ export interface MongoStoreOptions {
    */
   autoCreateIndex?: boolean;
   /**
+   * Metadata fields you want to filter on in `query(q, { filter })`, e.g.
+   * `["category", "inStock"]`. Atlas can only filter on fields declared in the
+   * vector index; Ragline adds them for you, and updates an existing index
+   * when you add a field here.
+   * @default []
+   */
+  filterFields?: string[];
+  /**
    * Candidates Atlas considers per result. Higher is more accurate and slower.
    * @default 20
    */
@@ -59,6 +74,8 @@ export interface MongoVectorStore extends VectorStore {
    * then waits until the index can be queried. Safe to call many times.
    */
   ensureIndex(dimensions: number): Promise<void>;
+  /** Lists the stored documents of one tenant, sorted by `docId`, with chunk counts. */
+  listDocuments(scope: StoreScope): Promise<DocumentInfo[]>;
   /** Closes the connection, if this store opened it (not a `client` you passed in). */
   close(): Promise<void>;
 }
@@ -85,14 +102,36 @@ export interface MongoChunkDocument {
 export function vectorIndexDefinition(
   dimensions: number,
   similarity: VectorSimilarity = "cosine",
+  filterFields: string[] = [],
 ): Document {
   return {
     fields: [
       { type: "vector", path: "embedding", numDimensions: dimensions, similarity },
       { type: "filter", path: "tenantId" },
       { type: "filter", path: "docId" },
+      ...filterFields.map((f) => ({ type: "filter", path: `metadata.${f}` })),
     ],
   };
+}
+
+function checkFilterFields(fields: string[]): string[] {
+  for (const f of fields) {
+    if (typeof f !== "string" || !f || f.startsWith("$") || f.includes(".")) {
+      throw new Error(
+        `Invalid filter field "${String(f)}": use a plain metadata field name, without "$" or ".".`,
+      );
+    }
+  }
+  return [...new Set(fields)];
+}
+
+/** Turns a metadata filter into the `filter` of a `$vectorSearch` stage. */
+function vectorSearchFilter(tenantId: string, filter: SearchOptions["filter"]): Document {
+  const tenant = { tenantId: { $eq: tenantId } };
+  const clauses = Object.entries(filter ?? {}).map(([key, value]) => ({
+    [`metadata.${key}`]: Array.isArray(value) ? { $in: value } : { $eq: value },
+  }));
+  return clauses.length === 0 ? tenant : { $and: [tenant, ...clauses] };
 }
 
 const MAX_CANDIDATES = 10_000;
@@ -134,6 +173,7 @@ export type ChunkCollection = Pick<
   | "createIndexes"
   | "listSearchIndexes"
   | "createSearchIndex"
+  | "updateSearchIndex"
 >;
 
 /**
@@ -164,6 +204,7 @@ export function createMongoStore(
   const autoCreate = opts.autoCreateIndex ?? true;
   const perResult = opts.candidatesPerResult ?? 20;
   const timeoutMs = opts.indexTimeoutMs ?? 180_000;
+  const filterFields = checkFilterFields(opts.filterFields ?? []);
   let indexReady: Promise<void> | undefined;
 
   async function findIndex(col: ChunkCollection): Promise<Document | undefined> {
@@ -185,22 +226,38 @@ export function createMongoStore(
     let index = await findIndex(col);
 
     if (index) {
-      const field = (index.latestDefinition?.fields as Document[] | undefined)?.find(
-        (f) => f.type === "vector",
-      );
-      if (field && field.numDimensions !== dimensions) {
+      const fields = (index.latestDefinition?.fields as Document[] | undefined) ?? [];
+      const vector = fields.find((f) => f.type === "vector");
+      if (vector && vector.numDimensions !== dimensions) {
         throw new Error(
-          `The index "${indexName}" expects ${field.numDimensions}-dimension vectors, ` +
+          `The index "${indexName}" expects ${vector.numDimensions}-dimension vectors, ` +
             `but the embedder produces ${dimensions}. Use a new collection, or drop ` +
             `the index, when you change embedding model.`,
         );
+      }
+      // New filter fields: update the index, keeping the filters it already has.
+      const paths = new Set(fields.filter((f) => f.type === "filter").map((f) => f.path));
+      const missing = filterFields.filter((f) => !paths.has(`metadata.${f}`));
+      if (missing.length > 0) {
+        const kept = [...paths]
+          .filter((p): p is string => typeof p === "string" && p.startsWith("metadata."))
+          .map((p) => p.slice("metadata.".length));
+        await col.updateSearchIndex(
+          indexName,
+          vectorIndexDefinition(
+            dimensions,
+            (vector?.similarity as VectorSimilarity | undefined) ?? similarity,
+            [...new Set([...kept, ...filterFields])],
+          ),
+        );
+        index = undefined; // wait for the rebuilt index below
       }
     } else {
       await internals.createCollection();
       await col.createSearchIndex({
         name: indexName,
         type: "vectorSearch",
-        definition: vectorIndexDefinition(dimensions, similarity),
+        definition: vectorIndexDefinition(dimensions, similarity, filterFields),
       });
     }
 
@@ -208,7 +265,8 @@ export function createMongoStore(
     await col.createIndexes(CHUNK_INDEXES.map((i) => ({ ...i })));
 
     const deadline = Date.now() + timeoutMs;
-    while (!index || index.queryable !== true) {
+    // Atlas keeps serving the old index while it rebuilds, so wait for READY too.
+    while (!isReady(index)) {
       if (index?.status === "FAILED") {
         throw new Error(`Atlas reports the vector index "${indexName}" as FAILED.`);
       }
@@ -271,8 +329,17 @@ export function createMongoStore(
       embedding: number[],
       topK: number,
       scope: StoreScope,
+      options: SearchOptions = {},
     ): Promise<SearchResult[]> {
       const tenantId = requireTenant(scope);
+      for (const key of Object.keys(options.filter ?? {})) {
+        if (!filterFields.includes(key)) {
+          throw new Error(
+            `Cannot filter on "${key}": Atlas only filters on indexed fields. Add it to ` +
+              `mongoStore({ filterFields: [${JSON.stringify(key)}] }).`,
+          );
+        }
+      }
       if (autoCreate) await ensureOnce(embedding.length);
       const col = await internals.getCollection();
       const docs = await col
@@ -284,7 +351,7 @@ export function createMongoStore(
               queryVector: embedding,
               numCandidates: Math.min(Math.max(topK * perResult, 100), MAX_CANDIDATES),
               limit: topK,
-              filter: { tenantId: { $eq: tenantId } },
+              filter: vectorSearchFilter(tenantId, options.filter),
             },
           },
           { $project: { embedding: 0, score: { $meta: "vectorSearchScore" } } },
@@ -325,6 +392,19 @@ export function createMongoStore(
       return found;
     },
 
+    async listDocuments(scope: StoreScope): Promise<DocumentInfo[]> {
+      const tenantId = requireTenant(scope);
+      const col = await internals.getCollection();
+      const rows = await col
+        .aggregate([
+          { $match: { tenantId } },
+          { $group: { _id: "$docId", chunks: { $sum: 1 } } },
+          { $sort: { _id: 1 } },
+        ])
+        .toArray();
+      return rows.map((r) => ({ docId: r._id as string, chunks: r.chunks as number }));
+    },
+
     async deleteDocument(docId: string, scope: StoreScope): Promise<void> {
       const tenantId = requireTenant(scope);
       const col = await internals.getCollection();
@@ -333,6 +413,13 @@ export function createMongoStore(
 
     close: internals.close,
   };
+}
+
+/** Queryable, and not still building a new version of its definition. */
+function isReady(index: Document | undefined): boolean {
+  return (
+    index?.queryable === true && index.status !== "PENDING" && index.status !== "BUILDING"
+  );
 }
 
 function isNamespaceNotFound(err: unknown): boolean {

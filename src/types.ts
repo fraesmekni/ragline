@@ -64,6 +64,12 @@ export interface SearchResult extends Chunk {
    * built-in stores use the same scale, so one `minScore` works for either.
    */
   score: number;
+  /**
+   * Set by a hybrid query when the keyword search found this chunk: it
+   * contains every word of the question. Such chunks are kept even below
+   * `minScore`, because they match exactly.
+   */
+  keywordMatch?: boolean;
 }
 
 /** A value a metadata filter can match. */
@@ -142,6 +148,19 @@ export interface VectorStore {
    * content hashes, within one tenant only. Hashes not found are left out.
    */
   findEmbeddings?(hashes: string[], scope: StoreScope): Promise<Map<string, number[]>>;
+  /**
+   * Optional, for hybrid search: returns up to `topK` chunks of one tenant
+   * that contain every word of `text` (full-text search, best match first),
+   * applying `options.filter`. Each result's `score` is its similarity to
+   * `embedding`, on the same 0 to 1 scale as `search`.
+   */
+  keywordSearch?(
+    text: string,
+    embedding: number[],
+    topK: number,
+    scope: StoreScope,
+    options?: SearchOptions,
+  ): Promise<SearchResult[]>;
 }
 
 export interface ChatMessage {

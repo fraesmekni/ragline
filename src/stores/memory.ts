@@ -1,4 +1,5 @@
 import { matchesFilter } from "../filter";
+import { keywordTerms } from "../hybrid";
 import type {
   Chunk,
   DocumentInfo,
@@ -39,6 +40,35 @@ export function memoryStore(): VectorStore {
   const tenants = new Map<string, Map<string, Chunk>>();
   let dimensions: number | undefined;
 
+  /** The chunks of one tenant that pass `keep` and the filter, scored against `embedding`. */
+  function scored(
+    embedding: number[],
+    scope: StoreScope,
+    options: SearchOptions,
+    keep: (chunk: Chunk) => boolean,
+  ): SearchResult[] {
+    const byId = tenants.get(requireTenant(scope));
+    if (!byId) return [];
+    if (dimensions !== undefined && embedding.length !== dimensions) {
+      throw new Error(
+        `Embedding size mismatch: the store holds ${dimensions}-dimension vectors, ` +
+          `the query has ${embedding.length}. Use the same embedding model for both.`,
+      );
+    }
+    const results: SearchResult[] = [];
+    for (const chunk of byId.values()) {
+      if (!chunk.embedding || !matchesFilter(chunk.metadata, options.filter)) continue;
+      if (!keep(chunk)) continue;
+      const similarity = cosineSimilarity(embedding, chunk.embedding);
+      // A zero vector has no direction, so it is not similar to anything.
+      results.push({
+        ...chunk,
+        score: similarity === undefined ? 0 : toScore(similarity),
+      });
+    }
+    return results;
+  }
+
   return {
     async add(chunks: Chunk[]): Promise<void> {
       for (const chunk of chunks) {
@@ -65,25 +95,39 @@ export function memoryStore(): VectorStore {
       scope: StoreScope,
       options: SearchOptions = {},
     ): Promise<SearchResult[]> {
-      const byId = tenants.get(requireTenant(scope));
-      if (!byId) return [];
-      if (dimensions !== undefined && embedding.length !== dimensions) {
-        throw new Error(
-          `Embedding size mismatch: the store holds ${dimensions}-dimension vectors, ` +
-            `the query has ${embedding.length}. Use the same embedding model for both.`,
+      return scored(embedding, scope, options, () => true)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, topK);
+    },
+
+    async keywordSearch(
+      text: string,
+      embedding: number[],
+      topK: number,
+      scope: StoreScope,
+      options: SearchOptions = {},
+    ): Promise<SearchResult[]> {
+      const wanted = [...new Set(keywordTerms(text))];
+      if (wanted.length === 0) return [];
+      // Every word of the question must appear; more occurrences rank higher.
+      const hits = new Map<string, number>();
+      const results = scored(embedding, scope, options, (chunk) => {
+        const counts = new Map<string, number>();
+        for (const term of keywordTerms(chunk.text)) {
+          counts.set(term, (counts.get(term) ?? 0) + 1);
+        }
+        if (!wanted.every((w) => counts.has(w))) return false;
+        hits.set(
+          chunk.id,
+          wanted.reduce((sum, w) => sum + (counts.get(w) ?? 0), 0),
         );
-      }
-      const results: SearchResult[] = [];
-      for (const chunk of byId.values()) {
-        if (!chunk.embedding || !matchesFilter(chunk.metadata, options.filter)) continue;
-        const similarity = cosineSimilarity(embedding, chunk.embedding);
-        // A zero vector has no direction, so it is not similar to anything.
-        results.push({
-          ...chunk,
-          score: similarity === undefined ? 0 : toScore(similarity),
-        });
-      }
-      return results.sort((a, b) => b.score - a.score).slice(0, topK);
+        return true;
+      });
+      return results
+        .sort(
+          (a, b) => (hits.get(b.id) ?? 0) - (hits.get(a.id) ?? 0) || b.score - a.score,
+        )
+        .slice(0, topK);
     },
 
     async findEmbeddings(

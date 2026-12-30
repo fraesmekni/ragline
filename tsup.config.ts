@@ -10,6 +10,7 @@ export default defineConfig({
     "src/mongodb.ts",
     "src/postgres.ts",
     "src/rerank.ts",
+    "src/eval.ts",
   ],
   format: ["esm", "cjs"],
   dts: true,

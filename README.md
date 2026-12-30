@@ -389,6 +389,78 @@ await rag.query("What's the warranty?", { rerank: false }); // skip it for one c
 
 Sources are then sorted by `rerankScore`, and `minRerankScore` drops the ones that don't answer the question, even when their meaning is close. It works with hybrid search and metadata filters, and `minScore` and `maxScoreGap` still apply to the candidates first. Reranking costs one extra request per question (one per candidate with `llmReranker`); to plug in another service, implement `Reranker`: `rerank(query, passages)` returns one score per passage.
 
+## Evaluations
+
+Is hybrid search worth it on your data? Does reranking help? Is `minScore` too strict? Write a few test questions with what a good result looks like, and measure instead of guessing:
+
+```ts
+import { evaluate, formatReport } from "@faresmekni/ragline/eval";
+
+const cases = [
+  {
+    question: "How much is the TNT-TRL3?",
+    expectedDocs: ["tents.md"],
+    mustInclude: ["$289"],
+  },
+  {
+    question: "When is shipping free?",
+    expectedDocs: ["shipping.md"],
+    mustInclude: ["$75"],
+  },
+  {
+    question: "Can I return a used stove?",
+    expectedAnswer: "Only within 30 days, as a warranty claim.",
+  },
+];
+
+console.log(formatReport(await evaluate(rag, cases)));
+```
+
+```text
+Evaluation: 3 questions
+
+  Right document found        100%
+  Ranked first (MRR)          0.75
+  Expected documents found    100%
+  Answers with must-include   50%
+  Average time                1.4 s
+
+Needs a look (1):
+  - "When is shipping free?": answer misses "$75"
+```
+
+| Check            | Measures                                                                                          | Costs                   |
+| ---------------- | ------------------------------------------------------------------------------------------------- | ----------------------- |
+| `expectedDocs`   | the search: was one of these documents found, and how high (`"tents.md"` matches `docs/tents.md`) | nothing extra           |
+| `mustInclude`    | the answer contains these words or numbers, ignoring case                                         | nothing extra           |
+| `expectedAnswer` | with a `judge`: is the answer correct compared with this one                                      | one judge call          |
+| `judge`          | is every answer supported by its sources (`groundedness`), from 0 to 1                            | one judge call per case |
+
+Only testing the search? `{ retrievalOnly: true }` skips the answers: no LLM calls, nearly free. To compare setups, run the same cases on each and put them side by side:
+
+```ts
+import { evaluate, formatComparison } from "@faresmekni/ragline/eval";
+
+console.log(
+  formatComparison({
+    vector: await evaluate(rag, cases, { retrievalOnly: true, query: { hybrid: false } }),
+    hybrid: await evaluate(rag, cases, { retrievalOnly: true, query: { hybrid: true } }),
+  }),
+);
+```
+
+```text
+                           vector   hybrid
+Right document found       75%      100%
+Ranked first (MRR)         0.63     0.88
+Expected documents found   75%      100%
+Average time               0.1 s    0.1 s
+```
+
+Use a strong model as the `judge`, such as `openAI.chat("gpt-4o")`: small local models grade too generously. A question that fails (a provider error, a limit) is reported and the others go on. `evaluate()` returns every result, so you can also check it in CI, e.g. fail the build when `report.summary.hitRate` drops below 0.9.
+
+The search alone is also available as `rag.retrieve(question)`: the same search, filters and reranking as `query()`, without the LLM, for search pages.
+
 ## Managing documents
 
 ```ts

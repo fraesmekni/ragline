@@ -1,6 +1,7 @@
 import { RaglineError } from "../errors";
 import type { ChatMessage, LLM, Reranker } from "../types";
 import { mapWithConcurrency } from "../guards";
+import { parseScore } from "../score";
 import { fetchWithRetry } from "./http";
 import type { RetryOptions } from "./http";
 
@@ -206,8 +207,7 @@ export function buildRerankMessages(
  * to 0-1. Returns undefined when the reply has no number.
  */
 export function parseRerankScore(reply: string): number | undefined {
-  const match = reply.match(/\d+(?:\.\d+)?/);
-  return match ? Math.min(Number(match[0]) / 10, 1) : undefined;
+  return parseScore(reply);
 }
 
 /**

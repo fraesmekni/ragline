@@ -128,14 +128,15 @@ function select(question, choices) {
   });
 }
 
-function run(command, args, cwd) {
+/** Runs "<package manager> install". The command is fixed text, never user input. */
+function install(pm, cwd) {
   return new Promise((done) => {
-    // shell on Windows, where npm and pnpm are .cmd files.
-    const child = spawn(command, args, {
-      cwd,
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    // On Windows, npm and pnpm are .cmd files that need a shell: pass one
+    // command string (no argument list), which Node accepts without warnings.
+    const child =
+      process.platform === "win32"
+        ? spawn(`${pm} install`, { cwd, stdio: "inherit", shell: true })
+        : spawn(pm, ["install"], { cwd, stdio: "inherit" });
     child.on("close", (code) => done(code === 0));
     child.on("error", () => done(false));
   });
@@ -183,7 +184,7 @@ export async function main(argv) {
   let installed = false;
   if (opts.install) {
     process.stdout.write(`\nInstalling dependencies with ${pm}...\n\n`);
-    installed = await run(pm, ["install"], dir);
+    installed = await install(pm, dir);
     if (!installed)
       process.stdout.write(
         `\n${red("✖")} Install failed. Run "${pm} install" in the folder.\n`,

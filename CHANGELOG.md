@@ -21,6 +21,13 @@ All notable changes to this project are documented here. The format follows
   `formatReport()` prints a summary with the questions that need a look, and
   `formatComparison()` puts several runs side by side. `retrievalOnly` tests the search
   without any LLM call.
+- Word (`.docx`), HTML (`.html`, `.htm`) and CSV (`.csv`, `.tsv`) files are read by default,
+  with no extra package. Word headings, lists and tables keep their structure, in any Office
+  language. HTML drops scripts, styles, navigation and footers. Each CSV row becomes its own
+  section of `Column: value` lines, with its row number in `metadata.row`; the delimiter is
+  detected, and Windows-1252 exports from Excel are read correctly. New parsers
+  `parseDocx`, `parseHtml`, `parseCsv` and `parseTsv`.
+- The LLM sees the CSV row of a source, like the PDF page, so answers can cite it.
 - `rag.retrieve(question)`: the sources for a question, with the same search, filters and
   reranking as `query()`, without calling the LLM.
 

@@ -9,7 +9,7 @@ export interface FileLoaderOptions {
    * Parsers by file extension. Merged with the defaults, so you can add a type
    * (`{ ".html": myHtmlParser }`) or replace one. Files with other extensions
    * are ignored.
-   * @default { ".txt", ".md", ".markdown", ".pdf" }
+   * @default { ".txt", ".md", ".markdown", ".pdf", ".docx", ".html", ".htm", ".csv", ".tsv" }
    */
   parsers?: Record<string, FileParser>;
   /**
@@ -40,8 +40,8 @@ function toDocId(file: string): string {
 }
 
 /**
- * Loads text, Markdown and PDF files from a file or a folder, subfolders
- * included. Symbolic links are not followed.
+ * Loads text, Markdown, PDF, Word, HTML and CSV files from a file or a
+ * folder, subfolders included. Symbolic links are not followed.
  */
 export function createFileLoader(opts: FileLoaderOptions = {}): Loader {
   const parsers = new Map<string, FileParser>();

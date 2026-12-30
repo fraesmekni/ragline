@@ -1,4 +1,8 @@
 import type { DocSection } from "../types";
+import { parseCsv, parseTsv } from "./csv";
+import { parseDocx } from "./docx";
+import { parseHtml } from "./html";
+import { SkipFileError } from "./skip";
 
 /** What a parser extracts from one file. */
 export interface ParsedFile {
@@ -13,10 +17,7 @@ export interface ParsedFile {
  */
 export type FileParser = (bytes: Uint8Array, docId: string) => Promise<ParsedFile>;
 
-/** Thrown by a parser to skip one file without failing the whole ingest. */
-export class SkipFileError extends Error {
-  override name = "SkipFileError";
-}
+export { SkipFileError } from "./skip";
 
 const decoder = new TextDecoder("utf-8");
 
@@ -142,4 +143,9 @@ export const defaultParsers: Record<string, FileParser> = {
   ".md": parseMarkdown,
   ".markdown": parseMarkdown,
   ".pdf": parsePdf,
+  ".docx": parseDocx,
+  ".html": parseHtml,
+  ".htm": parseHtml,
+  ".csv": parseCsv,
+  ".tsv": parseTsv,
 };

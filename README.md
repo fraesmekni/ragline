@@ -28,7 +28,7 @@ console.log(answer.text); // the generated answer
 console.log(answer.sources); // the chunks it used, for citations
 ```
 
-That's it. Ragline creates the Atlas Vector Search index for you, reads Markdown and PDF files (with page numbers for citations), streams answers, and keeps costs in check by default.
+That's it. Ragline creates the Atlas Vector Search index for you, reads PDF, Word, HTML, CSV and Markdown files (with page numbers for citations), streams answers, and keeps costs in check by default.
 
 ## Start with a full app
 
@@ -93,22 +93,31 @@ Ragline is two pipelines sharing one swappable core:
 
 Every stage is an interface with a default, so you can swap any part.
 
-| Stage    | Default                          | Swap in                     |
-| -------- | -------------------------------- | --------------------------- |
-| Loader   | `.txt`, `.md`, `.pdf`, recursive | your own parser or `Loader` |
-| Chunker  | paragraph-aware (1000/150)       | your own `Chunker`          |
-| Embedder | `openAI.embedder()`              | any `Embedder`              |
-| Store    | `memoryStore()`                  | `mongoStore()`              |
-| LLM      | `openAI.chat()`                  | any `LLM`                   |
-| Reranker | none                             | any `Reranker`              |
+| Stage    | Default                        | Swap in                     |
+| -------- | ------------------------------ | --------------------------- |
+| Loader   | PDF, Word, HTML, CSV, Markdown | your own parser or `Loader` |
+| Chunker  | paragraph-aware (1000/150)     | your own `Chunker`          |
+| Embedder | `openAI.embedder()`            | any `Embedder`              |
+| Store    | `memoryStore()`                | `mongoStore()`              |
+| LLM      | `openAI.chat()`                | any `LLM`                   |
+| Reranker | none                           | any `Reranker`              |
 
-## Files: text, Markdown and PDF
+## Files: PDF, Word, HTML, CSV, Markdown and text
 
-`rag.ingest("./docs")` reads `.txt`, `.md` and `.pdf` files, subfolders included. Hidden folders and `node_modules` are skipped.
+`rag.ingest("./docs")` reads these files, subfolders included. Hidden folders and `node_modules` are skipped.
 
-- **PDF**: every chunk keeps its page number (`metadata.page`), and the LLM sees it, so answers can cite "handbook.pdf, page 4". Needs one extra package: `npm install unpdf`.
-- **Markdown**: front matter (`title:`, `tags:`) becomes metadata.
-- **Files that can't be used are reported, not silently dropped**: scanned PDFs with no text layer, broken files, and files over 20 MB.
+| Type                          | What you get                                                                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PDF (`.pdf`)                  | Every chunk keeps its page number (`metadata.page`), and the LLM sees it, so answers can cite "handbook.pdf, page 4". Needs one extra package: `npm install unpdf`. |
+| Word (`.docx`)                | Headings, lists and tables keep their structure (`#`, `-`, `\| a \| b \|`), in any Office language. The title comes from the document properties.                   |
+| HTML (`.html`, `.htm`)        | Saved web pages and exported docs, as Markdown-like text. Scripts, styles, navigation and footers are left out, and only `<main>` is read when there is one.        |
+| CSV (`.csv`, `.tsv`)          | One section per row, as `Column: value` lines, so every chunk says what its values are. Answers can cite the row (`metadata.row`). `,` `;` and tabs are detected.   |
+| Markdown (`.md`, `.markdown`) | Front matter (`title:`, `tags:`) becomes metadata.                                                                                                                  |
+| Text (`.txt`)                 | As is.                                                                                                                                                              |
+
+Word, HTML and CSV need no extra package. Files from older software, such as Excel CSV exports in Windows-1252, are read correctly.
+
+**Files that can't be used are reported, not silently dropped**: scanned PDFs with no text layer, old binary `.doc` files renamed to `.docx`, broken files, and files over 20 MB.
 
 ```ts
 const result = await rag.ingest("./docs");
@@ -132,7 +141,7 @@ const rag = createRAG({
   // ...embedder, store, llm
   loader: createFileLoader({
     parsers: {
-      ".html": async (bytes) => ({ text: htmlToText(new TextDecoder().decode(bytes)) }),
+      ".rtf": async (bytes) => ({ text: rtfToText(new TextDecoder().decode(bytes)) }),
     },
   }),
 });

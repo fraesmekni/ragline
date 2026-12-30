@@ -38,6 +38,9 @@ export {
   parseText,
   SkipFileError,
 } from "./loaders/parsers";
+export { parseCsv, parseTsv } from "./loaders/csv";
+export { parseDocx } from "./loaders/docx";
+export { parseHtml } from "./loaders/html";
 export type { FileParser, ParsedFile } from "./loaders/parsers";
 export {
   buildMessages,
@@ -68,7 +71,7 @@ export interface RAGConfig {
   chunker?: Chunker;
   /**
    * Reads a file or folder into documents.
-   * @default createFileLoader() // .txt, .md, .markdown, .pdf, subfolders included
+   * @default createFileLoader() // .txt, .md, .pdf, .docx, .html, .csv..., subfolders included
    */
   loader?: Loader;
   /**

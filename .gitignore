@@ -5,4 +5,6 @@ coverage/
 .env
 .DS_Store
 docs-api/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
 launch/

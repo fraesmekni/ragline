@@ -3,6 +3,7 @@
 [![CI](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml/badge.svg)](https://github.com/fraesmekni/ragline/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-guides%20and%20API-4f46e5.svg)](https://fraesmekni.github.io/ragline/)
 
 **Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, any Vercel AI SDK model (Claude, Gemini, Mistral...), or free local models with Ollama and no API key. Hybrid search finds exact words like product codes too, and reranking puts the best source first. No Python, no framework, zero runtime dependencies.
 
@@ -292,7 +293,9 @@ Each provider reads its own API key from the environment, as usual with the AI S
 Pass the conversation so far as `history`, so questions like "how much is it?" work. Ragline rewrites the follow-up into a standalone question before searching (one short extra LLM call), and the answer sees the conversation.
 
 ```ts
-const history = [
+import type { HistoryMessage } from "@faresmekni/ragline";
+
+const history: HistoryMessage[] = [
   { role: "user", content: "Do you sell a tent for winter camping?" },
   { role: "assistant", content: "Yes, the Alpine 2 Tent [1]." },
 ];
@@ -548,17 +551,16 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 v0.5: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, reranking, evaluations, PDF/Word/HTML/CSV/Markdown loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
+Docs, with guides, recipes and the API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 
 ## What's next
 
 Planned, roughly in this order. Plans can change: [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need, or to vote on an existing one.
 
 - **Observability:** the cost, speed and sources of every question.
-- **A docs site** with guides and recipes.
 - **More file types:** Excel (.xlsx), PowerPoint (.pptx) and scanned PDFs (OCR).
 
-Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text), and login with private documents and chat history in [create-ragline-app](packages/create-ragline-app).
+Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text), login with private documents and chat history in [create-ragline-app](packages/create-ragline-app), and a [docs site](https://fraesmekni.github.io/ragline/) with guides and recipes.
 
 ## Development
 

@@ -3,3 +3,8 @@ packages:
 
 allowBuilds:
   esbuild: true
+
+overrides:
+  # VitePress 1.6 ships Vite 5, whose dev server has known vulnerabilities.
+  # Vite 6.4.6 has the fixes and is supported by VitePress's Vue plugin.
+  vitepress>vite: 6.4.6

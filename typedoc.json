@@ -1,6 +1,6 @@
 {
   "$schema": "https://typedoc.org/schema.json",
-  "name": "ragline",
+  "name": "Ragline API",
   "entryPoints": [
     "src/index.ts",
     "src/openai.ts",
@@ -13,11 +13,15 @@
     "src/eval.ts"
   ],
   "out": "docs-api",
-  "readme": "README.md",
+  "readme": "none",
   "excludePrivate": true,
   "excludeInternal": true,
   "includeVersion": true,
   "githubPages": true,
   "gitRevision": "main",
-  "treatWarningsAsErrors": false
+  "treatWarningsAsErrors": false,
+  "navigationLinks": {
+    "Guide": "https://fraesmekni.github.io/ragline/guide/getting-started",
+    "GitHub": "https://github.com/fraesmekni/ragline"
+  }
 }

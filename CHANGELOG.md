@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   `ALLOWED_EMAILS` chooses who can sign up. Apps without login are unchanged.
 - `create-ragline-app`: `RAGLINE_ADMIN_PASSWORD` for apps without login. Visitors can ask
   questions, and only someone who unlocked with the password can add and delete documents.
+- A docs site at https://fraesmekni.github.io/ragline/: guides for every feature, recipes
+  (Express, Next.js, database records, quality checks in CI), the app generator, and the API
+  reference, now under `/api/`.
 
 ### Security
 

@@ -2,6 +2,10 @@
 
 Ragline adds "chat with your documents" (retrieval-augmented generation, or RAG) to any Node.js app. You give it documents, it answers questions from them and tells you which passages it used.
 
+::: tip New to RAG?
+The [Learn RAG](/learn/) course explains every step with interactive demos, no background needed.
+:::
+
 ::: tip Want a whole app instead?
 `npx create-ragline-app@latest` creates a Next.js chat app with upload, citations and optional login. See [create-ragline-app](/app/).
 :::

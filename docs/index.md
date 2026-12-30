@@ -13,6 +13,9 @@ hero:
       text: Get started
       link: /guide/getting-started
     - theme: alt
+      text: Learn how RAG works
+      link: /learn/
+    - theme: alt
       text: Create a full app
       link: /app/
     - theme: alt

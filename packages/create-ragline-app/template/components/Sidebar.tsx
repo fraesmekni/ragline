@@ -231,6 +231,7 @@ function AdminUnlock({
   return (
     <form
       className="admin-unlock"
+      method="post"
       onSubmit={async (e) => {
         e.preventDefault();
         const password = String(new FormData(e.currentTarget).get("password") ?? "");

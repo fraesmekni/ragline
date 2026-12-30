@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Icon } from "./icons";
 
@@ -9,6 +9,9 @@ export function ResetPasswordForm({ token }: { token?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [done, setDone] = useState(false);
+  // Enabled once the page's code has loaded, so the browser never sends the form itself.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -48,7 +51,7 @@ export function ResetPasswordForm({ token }: { token?: string }) {
             <p className="login-sub">
               At least 8 characters. Pick one you don't use anywhere else.
             </p>
-            <form className="login-form" onSubmit={(e) => void submit(e)}>
+            <form className="login-form" method="post" onSubmit={(e) => void submit(e)}>
               <label>
                 <span>New password</span>
                 <input
@@ -77,7 +80,7 @@ export function ResetPasswordForm({ token }: { token?: string }) {
                   {error}
                 </p>
               ) : null}
-              <button type="submit" className="btn btn-primary" disabled={busy}>
+              <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
                 {busy ? <Icon name="loader" className="icon spin" /> : null}
                 Save the new password
               </button>

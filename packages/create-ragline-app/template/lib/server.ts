@@ -6,6 +6,7 @@ import { buildRag, requiredEnv, setup } from "./rag";
 /** Upload and delete are hidden when true, e.g. for a public demo. */
 export const readOnly = process.env.RAGLINE_READ_ONLY === "true";
 export const hybrid = process.env.RAGLINE_HYBRID !== "false";
+export const rerank = process.env.RAGLINE_RERANK === "true";
 export { setup };
 
 /** Environment variables still missing from .env.local. */

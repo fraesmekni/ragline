@@ -13,11 +13,13 @@ function title(s: SearchResult): string {
 
 function toSource(s: SearchResult, i: number): Source {
   const page = s.metadata?.page;
+  const row = s.metadata?.row;
   return {
     n: i + 1,
     docId: s.docId,
     title: title(s),
     ...(typeof page === "number" ? { page } : {}),
+    ...(typeof row === "number" ? { row } : {}),
     text: s.text.length > 1200 ? `${s.text.slice(0, 1200)}…` : s.text,
     ...(s.keywordMatch ? { keywordMatch: true } : {}),
   };

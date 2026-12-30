@@ -11,8 +11,9 @@ npx create-ragline-app@latest
 ## What you get
 
 - **A polished chat interface:** streamed answers, clickable `[1]` citations that open the passage they come from, follow-up questions, chat history, stop and retry, light and dark themes, works on phones.
-- **A knowledge base in the sidebar:** drag and drop PDF, Markdown or text files, see what's indexed, delete documents.
+- **A knowledge base in the sidebar:** drag and drop PDF, Word, HTML, CSV, Markdown or text files, see what's indexed, delete documents.
 - **Hybrid search:** keyword search next to vector search, so product codes and names are found too.
+- **Optional reranking** (`RAGLINE_RERANK=true`): the sources are re-scored before answering, with Cohere or your own chat model.
 - **Sample documents**, so the app answers questions the first time you open it.
 - **A setup screen** that tells you which keys are missing, instead of an error.
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
@@ -21,7 +22,7 @@ npx create-ragline-app@latest
 
 1. Run the command, pick an AI model and a database with the arrow keys.
 2. Add your keys to `.env.local` (the app shows which ones are missing), then `npm run dev`.
-3. Drop your PDFs, Markdown or text files in the sidebar and ask questions. Every answer links to the passages it comes from.
+3. Drop your PDF, Word, HTML, CSV or text files in the sidebar and ask questions. Every answer links to the passages it comes from.
 
 ## Choices
 
@@ -55,7 +56,7 @@ Works with npm, pnpm (`pnpm create ragline-app`), yarn and bun. Requires Node 20
 
 ## Limitations
 
-- **Files:** PDF, Markdown and text only, no scanned PDFs (no OCR). Up to 20 MB per file, and 4.5 MB per upload on Vercel.
+- **Files:** PDF, Word (.docx), HTML, CSV, Markdown and text. No scanned PDFs (no OCR), old .doc files or .xlsx. Up to 20 MB per file, and 4.5 MB per upload on Vercel.
 - **MongoDB Atlas free cluster (M0):** it allows 3 search indexes in total, and hybrid search uses 2 per app. One app with hybrid search fits on a free cluster; set `RAGLINE_HYBRID=false` to fit up to three, or use a paid cluster.
 - **Keyword search** is set up for English. Other languages need one setting in `lib/rag.ts`. Search by meaning works in any language.
 - **Chat history** is saved in the browser, so it doesn't follow users across devices.
@@ -68,8 +69,7 @@ The generated README lists every limit and how to work around it.
 
 - Login, with one knowledge base per user
 - Chat history saved in your database, so it follows users across devices
-- Better-ranked sources (reranking) and answer-quality checks
-- Word and HTML files
+- Answer-quality checks in the app, built on Ragline's evaluations
 
 [Open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
 

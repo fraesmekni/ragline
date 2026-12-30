@@ -4,7 +4,17 @@ import type { UploadResult } from "@/lib/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = [".pdf", ".md", ".markdown", ".txt"];
+const ALLOWED = [
+  ".pdf",
+  ".docx",
+  ".html",
+  ".htm",
+  ".csv",
+  ".tsv",
+  ".md",
+  ".markdown",
+  ".txt",
+];
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_FILES = 10;
 

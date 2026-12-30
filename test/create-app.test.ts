@@ -57,6 +57,14 @@ describe("create-ragline-app generator", () => {
         expect(code).toContain(
           `requiredEnv: string[] = ${JSON.stringify(requiredEnv(model, store))}`,
         );
+        // One chat model, used to answer and, with RAGLINE_RERANK, to rerank.
+        expect(code).toContain(`const llm = ${MODELS[model].llm};`);
+        expect(code).toContain(
+          'reranker: process.env.RAGLINE_RERANK === "true" ? reranker(llm) : undefined,',
+        );
+        expect(code).toContain(
+          'import { cohereReranker, llmReranker } from "@faresmekni/ragline/rerank";',
+        );
       }
     }
     // Thresholds only where they were tuned, batching only for local models.
@@ -84,7 +92,7 @@ describe("create-ragline-app generator", () => {
   it("writes package.json with exact versions and only the drivers needed", () => {
     const pkg = JSON.parse(packageJson("shop", "anthropic", "postgres"));
     expect(pkg.dependencies).toMatchObject({
-      "@faresmekni/ragline": "^0.4.0",
+      "@faresmekni/ragline": "^0.5.0",
       next: VERSIONS.next,
       pg: VERSIONS.pg,
       ai: VERSIONS.ai,
@@ -114,6 +122,7 @@ describe("create-ragline-app generator", () => {
       expect(example).toMatch(new RegExp(`^${key}=$`, "m"));
     }
     expect(envFiles("ollama", "memory").example).toContain("OLLAMA_HOST");
+    expect(envFiles("openai", "memory").example).toContain("# RAGLINE_RERANK=true");
   });
 });
 

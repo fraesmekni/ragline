@@ -28,6 +28,9 @@ All notable changes to this project are documented here. The format follows
   detected, and Windows-1252 exports from Excel are read correctly. New parsers
   `parseDocx`, `parseHtml`, `parseCsv` and `parseTsv`.
 - The LLM sees the CSV row of a source, like the PDF page, so answers can cite it.
+- `create-ragline-app`: the app accepts Word, HTML and CSV uploads, shows the CSV row of a
+  source next to its title, and has optional reranking (`RAGLINE_RERANK=true`) with Cohere
+  or the app's own chat model. Generated apps depend on Ragline `^0.5.0`.
 - `rag.retrieve(question)`: the sources for a question, with the same search, filters and
   reranking as `query()`, without calling the LLM.
 

@@ -423,9 +423,20 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.4: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.4: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
+
+## What's next
+
+Planned, roughly in this order. Plans can change: [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need, or to vote on an existing one.
+
+- **Reranking:** a second pass that puts the most useful sources first, for more accurate answers.
+- **Evaluations:** measure answer quality on your own questions, to tune `minScore`, chunk size and models with numbers instead of guesses.
+- **More file types:** Word (.docx), HTML and CSV.
+- **Observability:** the cost, speed and sources of every question.
+- **create-ragline-app:** login with one knowledge base per user, and chat history saved in your database.
+- **A docs site** with guides and recipes.
 
 ## Development
 

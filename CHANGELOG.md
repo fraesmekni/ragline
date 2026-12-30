@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
 - A docs site at https://fraesmekni.github.io/ragline/: guides for every feature, recipes
   (Express, Next.js, database records, quality checks in CI), the app generator, and the API
   reference, now under `/api/`.
+- Learn RAG: a free course for students on the docs site, with interactive demos built on
+  real Ragline output: chunking, embeddings and search, hybrid search, reranking, the prompt,
+  and the architecture of a RAG app.
 
 ### Security
 

@@ -26,6 +26,7 @@ export default defineConfig({
   themeConfig: {
     logo: "/logo.svg",
     nav: [
+      { text: "Learn RAG", link: "/learn/", activeMatch: "/learn/" },
       { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/" },
       { text: "Recipes", link: "/recipes/express", activeMatch: "/recipes/" },
       { text: "App generator", link: "/app/", activeMatch: "/app/" },
@@ -40,6 +41,26 @@ export default defineConfig({
       },
     ],
     sidebar: {
+      "/learn/": [
+        {
+          text: "Learn RAG",
+          items: [
+            { text: "What is RAG?", link: "/learn/" },
+            { text: "1. Chunking", link: "/learn/chunking" },
+            { text: "2. Embeddings and search", link: "/learn/embeddings" },
+            { text: "3. Better search", link: "/learn/better-search" },
+            { text: "4. The prompt and the answer", link: "/learn/answer" },
+            { text: "5. Architecture", link: "/learn/architecture" },
+          ],
+        },
+        {
+          text: "Next steps",
+          items: [
+            { text: "Build your first pipeline", link: "/guide/getting-started" },
+            { text: "Create a full app", link: "/app/" },
+          ],
+        },
+      ],
       "/guide/": [
         {
           text: "Introduction",

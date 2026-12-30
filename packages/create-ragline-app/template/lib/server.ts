@@ -1,9 +1,10 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { RaglineError } from "@faresmekni/ragline";
 import type { RAG } from "@faresmekni/ragline";
 import { UserError } from "./errors";
 import { buildRag, requiredEnv, setup } from "./rag";
-import { currentUser } from "./user";
+import { authEnabled, currentUser } from "./user";
 
 export { UserError };
 
@@ -12,6 +13,62 @@ export const readOnly = process.env.RAGLINE_READ_ONLY === "true";
 export const hybrid = process.env.RAGLINE_HYBRID !== "false";
 export const rerank = process.env.RAGLINE_RERANK === "true";
 export { setup };
+
+/**
+ * Without login: when RAGLINE_ADMIN_PASSWORD is set, anyone can ask questions,
+ * but only someone who unlocked with the password can add or delete documents.
+ */
+const adminPassword = process.env.RAGLINE_ADMIN_PASSWORD?.trim() || undefined;
+export const adminEnabled = !authEnabled && !readOnly && adminPassword !== undefined;
+export const ADMIN_COOKIE = "ragline_admin";
+
+/** The admin cookie for a password. It changes when the password changes. */
+export function adminToken(password: string): string {
+  return createHmac("sha256", password).update("ragline-admin").digest("base64url");
+}
+
+/** Compares two strings in constant time. */
+export function safeEqual(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export function isAdminPassword(password: string): boolean {
+  return (
+    adminPassword !== undefined &&
+    safeEqual(adminToken(password), adminToken(adminPassword))
+  );
+}
+
+function cookie(request: Request, name: string): string | undefined {
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name) return value.join("=");
+  }
+  return undefined;
+}
+
+/** Whether this request may add and delete documents, and whether a password would allow it. */
+export function access(request: Request): { canManage: boolean; locked: boolean } {
+  if (readOnly) return { canManage: false, locked: false };
+  if (!adminEnabled || adminPassword === undefined)
+    return { canManage: true, locked: false };
+  const token = cookie(request, ADMIN_COOKIE);
+  const unlocked = token !== undefined && safeEqual(token, adminToken(adminPassword));
+  return { canManage: unlocked, locked: !unlocked };
+}
+
+/** Throws unless this request may add and delete documents. */
+export function denyUnlessManager(request: Request): void {
+  if (readOnly) throw new UserError("This demo is read-only.", 403);
+  if (!access(request).canManage) {
+    throw new UserError(
+      "Unlock with the admin password to add or delete documents.",
+      403,
+    );
+  }
+}
 
 /** Environment variables still missing from .env.local. */
 export function missingEnv(): string[] {

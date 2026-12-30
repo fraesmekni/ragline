@@ -15,7 +15,7 @@ npx create-ragline-app@latest
 - **Hybrid search:** keyword search next to vector search, so product codes and names are found too.
 - **Optional reranking** (`RAGLINE_RERANK=true`): the sources are re-scored before answering, with Cohere or your own chat model.
 - **Sample documents**, so the app answers questions the first time you open it.
-- **Optional login** (`--auth`, with PostgreSQL or MongoDB): email and password, Google and GitHub buttons when their keys are set, private documents per user, chats saved in your database.
+- **Optional login** (`--auth`, with PostgreSQL or MongoDB): email and password, Google and GitHub buttons when their keys are set, private documents per user, chats saved in your database. Add a [Resend](https://resend.com) key to confirm emails and reset passwords.
 - **A setup screen** that tells you which keys are missing, instead of an error.
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
 
@@ -75,6 +75,6 @@ The generated README lists every limit and how to work around it.
 
 ## Before you deploy
 
-Without `--auth`, the generated app has no login: set `RAGLINE_READ_ONLY=true` for a public demo. With `--auth`, anyone can create an account unless you turn sign-up off. The generated README explains how.
+Without `--auth`, the generated app has no login: set `RAGLINE_ADMIN_PASSWORD` so visitors can ask questions but only you can add and delete documents, or `RAGLINE_READ_ONLY=true` for a demo. With `--auth`, set up emails and `ALLOWED_EMAILS` to choose who can sign up. The generated README explains how.
 
 Built on [Ragline](https://github.com/fraesmekni/ragline), the TypeScript RAG library for Node.js. MIT licensed.

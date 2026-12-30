@@ -201,7 +201,12 @@ export function envFiles(model, store, auth = false, secret) {
       "# GITHUB_CLIENT_ID=",
       "# GITHUB_CLIENT_SECRET=",
       "",
-      "# Optional: who may create an account. Exact addresses, or a domain for Google/GitHub sign-ins.",
+      "# Optional: send emails with Resend (https://resend.com), to confirm new accounts and reset",
+      "# passwords. Needs all three, and BETTER_AUTH_URL above (http://localhost:3000 locally).",
+      "# RESEND_API_KEY=",
+      "# EMAIL_FROM=Your App <hello@your-domain.com>",
+      "",
+      "# Optional: who may create an account. Exact addresses, or a domain (@example.com).",
       "# ALLOWED_EMAILS=ada@example.com, @example.com",
       "",
     );
@@ -219,6 +224,11 @@ export function envFiles(model, store, auth = false, secret) {
     "# RAGLINE_RERANK=true       # re-score sources for more accurate answers (slower)",
     "# COHERE_API_KEY=           # with RAGLINE_RERANK: rerank with Cohere instead of the chat model",
     "# RAGLINE_READ_ONLY=true    # hide upload and delete, e.g. for a public demo",
+    ...(auth
+      ? []
+      : [
+          "# RAGLINE_ADMIN_PASSWORD=   # visitors can ask; only you add and delete documents",
+        ]),
     "",
   );
   const example = lines.join("\n");

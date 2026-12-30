@@ -157,6 +157,9 @@ describe("create-ragline-app generator", () => {
     expect(example).toContain("# GOOGLE_CLIENT_ID=");
     expect(example).toContain("# GITHUB_CLIENT_SECRET=");
     expect(example).toContain("# ALLOWED_EMAILS=");
+    expect(example).toContain("# RESEND_API_KEY=");
+    expect(example).not.toContain("RAGLINE_ADMIN_PASSWORD");
+    expect(envFiles("openai", "postgres").example).toContain("# RAGLINE_ADMIN_PASSWORD=");
   });
 
   it("keeps the README blocks for the setup", () => {

@@ -24,6 +24,24 @@ The buttons appear on the sign-in page once both keys of a provider are in `.env
 - **GitHub:** in [GitHub > Settings > Developer settings > OAuth Apps](https://github.com/settings/developers), create an app with the callback URL `http://localhost:3000/api/auth/callback/github`. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
 
 Once deployed, add the same URLs with your site's address, and set `BETTER_AUTH_URL` to that address.
+
+### Send emails (recommended before you deploy)
+
+Without emails, anyone can create an account with any address, and a forgotten password can't be reset. With [Resend](https://resend.com) (free for 3,000 emails a month), set in `.env.local`:
+
+```bash
+RESEND_API_KEY=re_...
+EMAIL_FROM=Your App <hello@your-domain.com>   # a domain you verified in Resend
+BETTER_AUTH_URL=http://localhost:3000         # your site's address once deployed
+```
+
+Then:
+
+- a new account works once its email is confirmed, from a link sent to it;
+- **Forgot password?** appears on the sign-in page. Changing the password signs the account out everywhere;
+- signing up with an email that already has an account answers like a new sign-up, so nobody can find out who has an account. The owner gets an email instead.
+
+To use another email provider, change `sendEmail` in `lib/email.ts`.
 <!-- /auth -->
 
 ## Use the app
@@ -157,7 +175,8 @@ Then add `DATABASE_URL` to `.env.local` and to `requiredEnv`. See the [Ragline d
 
 This app has **no login**: anyone who can open it can upload and delete documents, and every question costs API credits.
 
-- For a public demo, set `RAGLINE_READ_ONLY=true` to hide upload and delete.
+- For a public assistant over your documents, set `RAGLINE_ADMIN_PASSWORD` (12 characters or more): visitors can ask questions, and only you can add and delete documents, after clicking **Manage documents** in the sidebar and entering the password. Your browser stays unlocked for 30 days, or until you click **Lock document management**.
+- For a demo where nobody can change the documents, set `RAGLINE_READ_ONLY=true` to hide upload and delete.
 - For real users, create the app again with login (`npx create-ragline-app --auth`): accounts, one knowledge base per user and chats saved in your database.
 - Use PostgreSQL or MongoDB: the in-memory store forgets everything on restart, and serverless hosts restart often.
 - Questions are limited to 60 per minute per server (`limits` in `lib/rag.ts`).
@@ -165,8 +184,9 @@ This app has **no login**: anyone who can open it can upload and delete document
 <!-- /no-auth -->
 <!-- auth -->
 
-- Anyone can create an account, and every question costs API credits. To choose who can sign up, set `ALLOWED_EMAILS` in `.env.local`: exact addresses (`ada@example.com`), or a domain (`@example.com`) for Google and GitHub sign-ins, whose emails are verified. Email addresses aren't verified for email-and-password sign-ups, so create the allowed accounts yourself first.
-- Sign-in is protected against password guessing: 3 tries per 10 seconds per IP address, and an email address is locked for 15 minutes after 10 wrong passwords. On Vercel and most hosts this works as is. On your own server behind a proxy (nginx, Caddy...), make the proxy set `X-Forwarded-For` to the visitor's address, replacing any value the visitor sent, or the per-IP limit can be bypassed.
+- Set up [emails](#send-emails-recommended-before-you-deploy), so accounts prove they own their address and forgotten passwords can be reset.
+- Anyone can create an account, and every question costs API credits. To choose who can sign up, set `ALLOWED_EMAILS` in `.env.local`: exact addresses (`ada@example.com`) or a domain (`@example.com`). A domain admits Google and GitHub sign-ins, whose emails are verified, and email-and-password sign-ups once emails are on.
+- Sign-in is protected against password guessing: 3 tries per 10 seconds per IP address, and 10 wrong passwords lock an email for 15 minutes. Browsers where the user signed in before count apart, so a stranger's guesses can't lock users out of their own devices. On Vercel and most hosts this works as is. On your own server behind a proxy (nginx, Caddy...), make the proxy set `X-Forwarded-For` to the visitor's address, replacing any value the visitor sent, or the per-IP limit can be bypassed.
 - Set `BETTER_AUTH_URL` to your site's address, and keep `BETTER_AUTH_SECRET` secret: changing it signs everyone out.
 - Questions are limited to 60 per minute per server (`limits` in `lib/rag.ts`).
 

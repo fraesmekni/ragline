@@ -5,7 +5,7 @@ import { authClient } from "@/lib/auth-client";
 import { brand } from "@/lib/brand";
 import { Icon } from "./icons";
 
-type Mode = "signIn" | "signUp";
+type Mode = "signIn" | "signUp" | "forgot";
 
 const PROVIDERS = { google: "Google", github: "GitHub" } as const;
 
@@ -13,11 +13,19 @@ const PROVIDERS = { google: "Google", github: "GitHub" } as const;
 export function LoginForm({
   providers,
 }: {
-  providers: Record<keyof typeof PROVIDERS, boolean>;
+  providers: Record<keyof typeof PROVIDERS | "email", boolean>;
 }) {
   const [mode, setMode] = useState<Mode>("signIn");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // A message after an email was sent: confirm your email, reset your password.
+  const [notice, setNotice] = useState<string>();
+
+  const switchTo = (next: Mode) => {
+    setMode(next);
+    setError(undefined);
+    setNotice(undefined);
+  };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -27,18 +35,56 @@ export function LoginForm({
     const name = String(form.get("name") ?? "").trim();
     setBusy(true);
     setError(undefined);
-    const { error } =
-      mode === "signUp"
-        ? await authClient.signUp.email({
-            email,
-            password,
-            name: name || email.split("@")[0],
-          })
-        : await authClient.signIn.email({ email, password });
-    if (error) {
-      setError(error.message ?? "That didn't work. Try again.");
+    setNotice(undefined);
+
+    if (mode === "forgot") {
+      const { error } = await authClient.requestPasswordReset({
+        email,
+        redirectTo: "/reset-password",
+      });
       setBusy(false);
+      if (error) setError(error.message ?? "That didn't work. Try again.");
+      else
+        setNotice(
+          `If an account uses ${email}, we sent it a link to choose a new password.`,
+        );
       return;
+    }
+
+    if (mode === "signUp") {
+      const { data, error } = await authClient.signUp.email({
+        email,
+        password,
+        name: name || email.split("@")[0],
+        callbackURL: "/",
+      });
+      if (error) {
+        setError(error.message ?? "That didn't work. Try again.");
+        setBusy(false);
+        return;
+      }
+      if (!data?.token) {
+        // Emails are on: the account works once the email is confirmed.
+        setBusy(false);
+        setMode("signIn");
+        setNotice(`Check your inbox: we sent a link to ${email} to confirm it.`);
+        return;
+      }
+    } else {
+      const { error } = await authClient.signIn.email({
+        email,
+        password,
+        callbackURL: "/",
+      });
+      if (error) {
+        setError(
+          error.code === "EMAIL_NOT_VERIFIED"
+            ? `Confirm your email first: we sent a new link to ${email}.`
+            : (error.message ?? "That didn't work. Try again."),
+        );
+        setBusy(false);
+        return;
+      }
     }
     // A full page load, so the server sees the new session.
     window.location.assign("/");
@@ -58,6 +104,7 @@ export function LoginForm({
     (p) => providers[p],
   );
   const signUp = mode === "signUp";
+  const forgot = mode === "forgot";
 
   return (
     <main className="login">
@@ -66,15 +113,27 @@ export function LoginForm({
           <Icon name="logo" />
         </div>
         <h1>
-          {signUp ? `Create your ${brand.name} account` : `Sign in to ${brand.name}`}
+          {forgot
+            ? "Forgot your password?"
+            : signUp
+              ? `Create your ${brand.name} account`
+              : `Sign in to ${brand.name}`}
         </h1>
         <p className="login-sub">
-          {signUp
-            ? "Your documents and chats stay private to your account."
-            : "Welcome back. Your documents and chats are waiting."}
+          {forgot
+            ? "Enter your email: we'll send you a link to choose a new one."
+            : signUp
+              ? "Your documents and chats stay private to your account."
+              : "Welcome back. Your documents and chats are waiting."}
         </p>
 
-        {enabled.length > 0 ? (
+        {notice ? (
+          <p className="login-notice" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        {enabled.length > 0 && !forgot ? (
           <>
             <div className="login-social">
               {enabled.map((p) => (
@@ -112,17 +171,29 @@ export function LoginForm({
               placeholder="you@example.com"
             />
           </label>
-          <label>
-            <span>Password</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete={signUp ? "new-password" : "current-password"}
-              minLength={8}
-              required
-              placeholder={signUp ? "At least 8 characters" : ""}
-            />
-          </label>
+          {forgot ? null : (
+            <label>
+              <span>Password</span>
+              <input
+                name="password"
+                type="password"
+                autoComplete={signUp ? "new-password" : "current-password"}
+                minLength={signUp ? 8 : undefined}
+                maxLength={128}
+                required
+                placeholder={signUp ? "At least 8 characters" : ""}
+              />
+            </label>
+          )}
+          {!signUp && !forgot && providers.email ? (
+            <button
+              type="button"
+              className="login-forgot"
+              onClick={() => switchTo("forgot")}
+            >
+              Forgot password?
+            </button>
+          ) : null}
           {error ? (
             <p className="login-error" role="alert">
               {error}
@@ -130,20 +201,17 @@ export function LoginForm({
           ) : null}
           <button type="submit" className="btn btn-primary" disabled={busy}>
             {busy ? <Icon name="loader" className="icon spin" /> : null}
-            {signUp ? "Create account" : "Sign in"}
+            {forgot ? "Send the link" : signUp ? "Create account" : "Sign in"}
           </button>
         </form>
 
         <p className="login-switch">
-          {signUp ? "Already have an account?" : "New here?"}{" "}
+          {signUp || forgot ? "Already have an account?" : "New here?"}{" "}
           <button
             type="button"
-            onClick={() => {
-              setMode(signUp ? "signIn" : "signUp");
-              setError(undefined);
-            }}
+            onClick={() => switchTo(signUp || forgot ? "signIn" : "signUp")}
           >
-            {signUp ? "Sign in" : "Create an account"}
+            {signUp || forgot ? "Sign in" : "Create an account"}
           </button>
         </p>
       </div>

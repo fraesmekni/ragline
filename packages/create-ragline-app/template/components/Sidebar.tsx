@@ -212,6 +212,54 @@ function DocumentRow({
   );
 }
 
+/** Without login: unlock upload and delete with the admin password. */
+function AdminUnlock({
+  onUnlock,
+}: {
+  onUnlock: (password: string) => Promise<string | undefined>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  if (!open) {
+    return (
+      <button type="button" className="admin-link" onClick={() => setOpen(true)}>
+        <Icon name="lock" /> Manage documents
+      </button>
+    );
+  }
+  return (
+    <form
+      className="admin-unlock"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const password = String(new FormData(e.currentTarget).get("password") ?? "");
+        setBusy(true);
+        setError(await onUnlock(password));
+        setBusy(false);
+      }}
+    >
+      <input
+        name="password"
+        type="password"
+        autoComplete="current-password"
+        placeholder="Admin password"
+        aria-label="Admin password"
+        required
+        autoFocus
+      />
+      <button type="submit" className="btn btn-primary" disabled={busy}>
+        Unlock
+      </button>
+      {error ? (
+        <p className="login-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </form>
+  );
+}
+
 export function Sidebar({
   status,
   documents,
@@ -227,6 +275,8 @@ export function Sidebar({
   onClose,
   theme,
   onTheme,
+  onUnlock,
+  onLock,
 }: {
   status: Status | null;
   documents: DocumentInfo[] | null;
@@ -242,10 +292,12 @@ export function Sidebar({
   onClose: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
+  onUnlock: (password: string) => Promise<string | undefined>;
+  onLock: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
-  const readOnly = status?.readOnly ?? false;
+  const readOnly = !(status?.canManage ?? false);
   const canUpload = !readOnly && status?.ready === true;
   const [chatsOpen, toggleChats] = useOpen("ragline-chats-section");
   const [docsOpen, toggleDocs] = useOpen("ragline-knowledge-section");
@@ -364,6 +416,12 @@ export function Sidebar({
 
         {docsOpen ? (
           <div id="doc-list">
+            {status?.locked ? <AdminUnlock onUnlock={onUnlock} /> : null}
+            {status?.admin && status.canManage ? (
+              <button type="button" className="admin-link" onClick={onLock}>
+                <Icon name="lock" /> Lock document management
+              </button>
+            ) : null}
             {canUpload ? (
               <button
                 type="button"

@@ -1,9 +1,9 @@
 import {
   checkSize,
+  denyUnlessManager,
   describeError,
   errorResponse,
   ragFor,
-  readOnly,
   UserError,
 } from "@/lib/server";
 import type { UploadResult } from "@/lib/types";
@@ -34,10 +34,6 @@ function cleanName(name: string): string {
     .trim();
 }
 
-function denyIfReadOnly(): void {
-  if (readOnly) throw new UserError("This demo is read-only.", 403);
-}
-
 /** Lists the documents in the knowledge base. */
 export async function GET(): Promise<Response> {
   try {
@@ -51,7 +47,7 @@ export async function GET(): Promise<Response> {
 /** Adds uploaded files. Uploading a file with the same name again replaces it. */
 export async function POST(request: Request): Promise<Response> {
   try {
-    denyIfReadOnly();
+    denyUnlessManager(request);
     // Signed in first (with login), then the size, then read the files.
     const rag = await ragFor();
     checkSize(request, MAX_FILES * MAX_BYTES + 1024 * 1024);
@@ -97,7 +93,7 @@ export async function POST(request: Request): Promise<Response> {
 /** Removes a document and all its chunks: DELETE /api/documents?docId=... */
 export async function DELETE(request: Request): Promise<Response> {
   try {
-    denyIfReadOnly();
+    denyUnlessManager(request);
     const docId = new URL(request.url).searchParams.get("docId");
     if (!docId) throw new UserError("Which document? Pass ?docId=.");
     const rag = await ragFor();

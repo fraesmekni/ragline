@@ -89,7 +89,7 @@ If you outgrow Ragline, every part is a plain interface (`Embedder`, `VectorStor
 Ragline is two pipelines sharing one swappable core:
 
 - **Ingest** (once): `documents → chunker → embedder → vector store`
-- **Query** (per request): `question → embedder → retrieve → LLM → answer`
+- **Query** (per request): `question → embedder → retrieve → rerank (optional) → LLM → answer`
 
 Every stage is an interface with a default, so you can swap any part.
 
@@ -100,6 +100,7 @@ Every stage is an interface with a default, so you can swap any part.
 | Embedder | `openAI.embedder()`              | any `Embedder`              |
 | Store    | `memoryStore()`                  | `mongoStore()`              |
 | LLM      | `openAI.chat()`                  | any `LLM`                   |
+| Reranker | none                             | any `Reranker`              |
 
 ## Files: text, Markdown and PDF
 
@@ -347,6 +348,46 @@ Each built-in store uses its own full-text search, with no extra setup:
 | Memory   | A simple tokenizer, for tests and demos.                                                                                                   |
 
 On a free Atlas cluster (M0), you can have 3 search indexes in total, and each collection uses 2 with hybrid search (vector and text). With `autoCreateIndex: false`, run `await store.ensureSearchIndex()` once from your setup script, next to `ensureIndex()`.
+
+## Reranking
+
+Embeddings compare the question and each chunk separately, so the best chunk is often found but not ranked first. A reranker reads the question and each chunk **together** and scores how well the chunk answers it. Ragline retrieves 20 candidates, lets the reranker score them, and keeps the best `topK`:
+
+```ts
+import { cohereReranker } from "@faresmekni/ragline/rerank";
+
+const rag = createRAG({ embedder, store, llm, reranker: cohereReranker() });
+
+const { sources } = await rag.query("Can I get my money back?");
+sources[0].rerankScore; // how well it answers, from 0 to 1, e.g. 0.97
+```
+
+| Reranker           | Needs                                 | Default model        |
+| ------------------ | ------------------------------------- | -------------------- |
+| `cohereReranker()` | `COHERE_API_KEY`                      | `rerank-v4.0-pro`    |
+| `jinaReranker()`   | `JINA_API_KEY`                        | `jina-reranker-v3.5` |
+| `voyageReranker()` | `VOYAGE_API_KEY`                      | `rerank-2.5`         |
+| `llmReranker(llm)` | any chat model, e.g. Ollama: **free** | your model           |
+
+Pick another model with `{ model: "..." }`. `llmReranker` asks your chat model to score each chunk, in short calls that run in parallel, so it works fully locally:
+
+```ts
+import { ollama } from "@faresmekni/ragline/ollama";
+import { llmReranker } from "@faresmekni/ragline/rerank";
+
+const rag = createRAG({
+  embedder: ollama.embedder("nomic-embed-text"),
+  store,
+  llm: ollama.chat("llama3.2"),
+  reranker: llmReranker(ollama.chat("llama3.2", { temperature: 0 })),
+  rerankCandidates: 10, // chunks to score (default 20)
+  minRerankScore: 0.5, // drop chunks that don't answer the question
+});
+
+await rag.query("What's the warranty?", { rerank: false }); // skip it for one call
+```
+
+Sources are then sorted by `rerankScore`, and `minRerankScore` drops the ones that don't answer the question, even when their meaning is close. It works with hybrid search and metadata filters, and `minScore` and `maxScoreGap` still apply to the candidates first. Reranking costs one extra request per question (one per candidate with `llmReranker`); to plug in another service, implement `Reranker`: `rerank(query, passages)` returns one score per passage.
 
 ## Managing documents
 

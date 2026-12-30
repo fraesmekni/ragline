@@ -19,6 +19,7 @@
     "llm",
     "embeddings",
     "vector-search",
+    "reranking",
     "openai",
     "ollama",
     "ai-sdk",
@@ -105,6 +106,16 @@
       "require": {
         "types": "./dist/postgres.d.cts",
         "default": "./dist/postgres.cjs"
+      }
+    },
+    "./rerank": {
+      "import": {
+        "types": "./dist/rerank.d.ts",
+        "default": "./dist/rerank.js"
+      },
+      "require": {
+        "types": "./dist/rerank.d.cts",
+        "default": "./dist/rerank.cjs"
       }
     },
     "./package.json": "./package.json"

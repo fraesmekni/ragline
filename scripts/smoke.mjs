@@ -56,3 +56,42 @@ await run("cjs", load("../dist/index.cjs"), load("../dist/memory.cjs"), {
 assert.equal(typeof (await import("../dist/postgres.js")).postgresStore, "function");
 assert.equal(typeof load("../dist/postgres.cjs").postgresStore, "function");
 console.log("smoke stores: ok");
+
+// Rerankers: built package entry points, in both forms, through a full query.
+for (const [label, rerank, core, memory] of [
+  [
+    "esm",
+    await import("../dist/rerank.js"),
+    await import("../dist/index.js"),
+    await import("../dist/memory.js"),
+  ],
+  [
+    "cjs",
+    load("../dist/rerank.cjs"),
+    load("../dist/index.cjs"),
+    load("../dist/memory.cjs"),
+  ],
+]) {
+  for (const name of [
+    "cohereReranker",
+    "jinaReranker",
+    "voyageReranker",
+    "llmReranker",
+  ]) {
+    assert.equal(typeof rerank[name], "function", `${label} ${name}`);
+  }
+  const rag = core.createRAG({
+    embedder: fakeEmbedder,
+    store: memory.memoryStore(),
+    llm: fakeLLM,
+    reranker: rerank.llmReranker({
+      generate: async (m) => (m[1].content.includes("dog") ? "9" : "3"),
+      stream: fakeLLM.stream,
+    }),
+  });
+  await rag.ingest([{ text: "the cat sat" }, { text: "a cat and a dog" }]);
+  const { sources } = await rag.query("cat?");
+  assert.equal(sources[0].text, "a cat and a dog");
+  assert.equal(sources[0].rerankScore, 0.9);
+}
+console.log("smoke rerank: ok");

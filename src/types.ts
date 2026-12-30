@@ -70,6 +70,12 @@ export interface SearchResult extends Chunk {
    * `minScore`, because they match exactly.
    */
   keywordMatch?: boolean;
+  /**
+   * Set when a reranker scored this chunk: how well it answers the question,
+   * on the reranker's scale (0 to 1 for the built-in ones). Sources are then
+   * sorted by it.
+   */
+  rerankScore?: number;
 }
 
 /** A value a metadata filter can match. */
@@ -166,6 +172,21 @@ export interface VectorStore {
     scope: StoreScope,
     options?: SearchOptions,
   ): Promise<SearchResult[]>;
+}
+
+/**
+ * Re-scores retrieved chunks by reading the question and each passage
+ * together, which is more accurate than comparing embeddings. Used by
+ * `RAGConfig.reranker`.
+ */
+export interface Reranker {
+  /** Identifies the model, e.g. "cohere:rerank-v4.0-pro". */
+  readonly id?: string;
+  /**
+   * Returns one score per passage, in the same order: higher means the
+   * passage answers the query better.
+   */
+  rerank(query: string, passages: string[]): Promise<number[]>;
 }
 
 export interface ChatMessage {

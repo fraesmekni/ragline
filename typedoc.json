@@ -8,7 +8,8 @@
     "src/ai-sdk.ts",
     "src/memory.ts",
     "src/mongodb.ts",
-    "src/postgres.ts"
+    "src/postgres.ts",
+    "src/rerank.ts"
   ],
   "out": "docs-api",
   "readme": "README.md",

@@ -10,7 +10,7 @@ npx create-ragline-app@latest
 
 ## What you get
 
-- **A polished chat interface:** streamed answers, clickable `[1]` citations that open the passage they come from, follow-up questions, stop and retry, light and dark themes, works on phones.
+- **A polished chat interface:** streamed answers, clickable `[1]` citations that open the passage they come from, follow-up questions, chat history, stop and retry, light and dark themes, works on phones.
 - **A knowledge base in the sidebar:** drag and drop PDF, Markdown or text files, see what's indexed, delete documents.
 - **Hybrid search:** keyword search next to vector search, so product codes and names are found too.
 - **Sample documents**, so the app answers questions the first time you open it.

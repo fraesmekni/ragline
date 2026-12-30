@@ -161,11 +161,18 @@ export function ChatApp() {
     }
   };
 
-  const newChat = () => {
-    chat.reset();
+  const openChat = (id: string | null) => {
+    if (id) chat.select(id);
+    else chat.newChat();
     setDrawer(false);
     setAtBottom(true);
     setFocusKey((k) => k + 1);
+  };
+  const newChat = () => openChat(null);
+
+  const deleteChat = (id: string) => {
+    chat.remove(id);
+    toast({ ok: true, title: "Chat deleted" });
   };
 
   const ready = status?.ready === true;
@@ -188,6 +195,11 @@ export function ChatApp() {
         onUpload={(files) => void upload(files)}
         onDelete={remove}
         onNewChat={newChat}
+        conversations={chat.conversations}
+        activeId={chat.activeId}
+        streaming={chat.streaming}
+        onSelectChat={openChat}
+        onDeleteChat={deleteChat}
         onClose={() => setDrawer(false)}
         theme={theme ?? "system"}
         onTheme={changeTheme}

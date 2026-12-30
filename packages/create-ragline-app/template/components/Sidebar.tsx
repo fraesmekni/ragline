@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { brand } from "@/lib/brand";
 import type { DocumentInfo, Status } from "@/lib/types";
 import { Icon } from "./icons";
+import type { Conversation } from "./useChat";
 
 export type Theme = "light" | "dark" | "system";
 export const ACCEPT = ".pdf,.md,.markdown,.txt";
@@ -16,6 +17,133 @@ function kind(docId: string): "pdf" | "md" | "txt" {
   return ext === "pdf" ? "pdf" : ext === "md" || ext === "markdown" ? "md" : "txt";
 }
 
+/** A delete button's state: a second click within 3 seconds confirms. */
+function useConfirm() {
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!confirm) return;
+    const t = setTimeout(() => setConfirm(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirm]);
+  return [confirm, setConfirm] as const;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Chats grouped by when they were last used, most recent first. */
+function groupByDate(chats: Conversation[]): { label: string; chats: Conversation[] }[] {
+  const today = new Date().setHours(0, 0, 0, 0);
+  const label = (t: number) =>
+    t >= today
+      ? "Today"
+      : t >= today - DAY
+        ? "Yesterday"
+        : t >= today - 7 * DAY
+          ? "Previous 7 days"
+          : t >= today - 30 * DAY
+            ? "Previous 30 days"
+            : "Older";
+  const groups: { label: string; chats: Conversation[] }[] = [];
+  for (const chat of [...chats].sort((a, b) => b.updatedAt - a.updatedAt)) {
+    const name = label(chat.updatedAt);
+    const last = groups[groups.length - 1];
+    if (last?.label === name) last.chats.push(chat);
+    else groups.push({ label: name, chats: [chat] });
+  }
+  return groups;
+}
+
+function ChatRow({
+  chat,
+  active,
+  streaming,
+  onSelect,
+  onDelete,
+}: {
+  chat: Conversation;
+  active: boolean;
+  streaming: boolean;
+  onSelect: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const [confirm, setConfirm] = useConfirm();
+  return (
+    <li className={`chat${active ? " active" : ""}`}>
+      <button
+        type="button"
+        className="chat-open"
+        aria-current={active ? "page" : undefined}
+        title={chat.title}
+        onClick={() => onSelect(chat.id)}
+      >
+        <Icon
+          name={streaming ? "loader" : "chat"}
+          className={streaming ? "icon spin" : "icon"}
+        />
+        <span className="chat-title">{chat.title}</span>
+      </button>
+      <button
+        type="button"
+        className={`icon-btn small row-delete${confirm ? " confirm" : ""}`}
+        aria-label={
+          confirm ? `Confirm: delete chat "${chat.title}"` : `Delete chat "${chat.title}"`
+        }
+        title={confirm ? "Click again to delete" : "Delete chat"}
+        onClick={() => (confirm ? onDelete(chat.id) : setConfirm(true))}
+      >
+        {confirm ? "Delete" : <Icon name="trash" />}
+      </button>
+    </li>
+  );
+}
+
+/** A sidebar section that folds; the choice is kept across visits. */
+function useOpen(key: string) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (localStorage.getItem(key) === "closed") setOpen(false);
+  }, [key]);
+  const toggle = () =>
+    setOpen((o) => {
+      localStorage.setItem(key, o ? "closed" : "open");
+      return !o;
+    });
+  return [open, toggle] as const;
+}
+
+function SectionHead({
+  label,
+  count,
+  open,
+  onToggle,
+  controls,
+  children,
+}: {
+  label: string;
+  count?: number;
+  open: boolean;
+  onToggle: () => void;
+  controls: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="section-head">
+      <button
+        type="button"
+        className="section-toggle"
+        aria-expanded={open}
+        aria-controls={controls}
+        onClick={onToggle}
+      >
+        <Icon name="chevron" className={`icon chevron${open ? "" : " closed"}`} />
+        {label}
+        {count !== undefined ? <span className="count">{count}</span> : null}
+      </button>
+      {children}
+    </div>
+  );
+}
+
 function DocumentRow({
   doc,
   readOnly,
@@ -25,16 +153,9 @@ function DocumentRow({
   readOnly: boolean;
   onDelete: (docId: string) => Promise<void>;
 }) {
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useConfirm();
   const [busy, setBusy] = useState(false);
   const type = kind(doc.docId);
-
-  // A second click within 3 seconds confirms the delete.
-  useEffect(() => {
-    if (!confirm) return;
-    const t = setTimeout(() => setConfirm(false), 3000);
-    return () => clearTimeout(t);
-  }, [confirm]);
 
   return (
     <li className={`doc${busy ? " busy" : ""}`}>
@@ -53,7 +174,7 @@ function DocumentRow({
       {readOnly ? null : (
         <button
           type="button"
-          className={`icon-btn small doc-delete${confirm ? " confirm" : ""}`}
+          className={`icon-btn small row-delete${confirm ? " confirm" : ""}`}
           disabled={busy}
           aria-label={
             confirm
@@ -86,6 +207,11 @@ export function Sidebar({
   onUpload,
   onDelete,
   onNewChat,
+  conversations,
+  activeId,
+  streaming,
+  onSelectChat,
+  onDeleteChat,
   onClose,
   theme,
   onTheme,
@@ -96,6 +222,11 @@ export function Sidebar({
   onUpload: (files: File[]) => void;
   onDelete: (docId: string) => Promise<void>;
   onNewChat: () => void;
+  conversations: Conversation[];
+  activeId: string | null;
+  streaming: string[];
+  onSelectChat: (id: string) => void;
+  onDeleteChat: (id: string) => void;
   onClose: () => void;
   theme: Theme;
   onTheme: (t: Theme) => void;
@@ -104,11 +235,13 @@ export function Sidebar({
   const [dragging, setDragging] = useState(false);
   const readOnly = status?.readOnly ?? false;
   const canUpload = !readOnly && status?.ready === true;
+  const [chatsOpen, toggleChats] = useOpen("ragline-chats-section");
+  const [docsOpen, toggleDocs] = useOpen("ragline-knowledge-section");
 
   return (
     <aside
       className={`sidebar${dragging ? " dragging" : ""}`}
-      aria-label="Knowledge base"
+      aria-label="Chats and knowledge"
       onDragOver={(e) => {
         if (!canUpload || !e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
@@ -148,37 +281,62 @@ export function Sidebar({
         </button>
       </div>
 
-      <div className="section-head">
-        Knowledge
-        {documents ? <span className="count">{documents.length}</span> : null}
-        {canUpload ? (
-          <button
-            type="button"
-            className="icon-btn small"
-            onClick={() => input.current?.click()}
-            aria-label="Add documents"
-            title="Add documents"
-          >
-            <Icon name="plus" />
-          </button>
+      <div className="sidebar-scroll">
+        <SectionHead
+          label="Chats"
+          count={conversations.length}
+          open={chatsOpen}
+          onToggle={toggleChats}
+          controls="chat-list"
+        />
+        {chatsOpen ? (
+          <div id="chat-list" className="chats">
+            {conversations.length === 0 ? (
+              <p className="list-empty">
+                No chats yet. Your questions will show up here.
+              </p>
+            ) : (
+              groupByDate(conversations).map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                  <h3 className="group-label">{group.label}</h3>
+                  <ul className="rows">
+                    {group.chats.map((chat) => (
+                      <ChatRow
+                        key={chat.id}
+                        chat={chat}
+                        active={chat.id === activeId}
+                        streaming={streaming.includes(chat.id)}
+                        onSelect={onSelectChat}
+                        onDelete={onDeleteChat}
+                      />
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
+          </div>
         ) : null}
-      </div>
 
-      {canUpload ? (
-        <>
-          <button
-            type="button"
-            className="dropzone"
-            onClick={() => input.current?.click()}
-          >
-            <span className="dropzone-icon">
-              <Icon name="upload" />
-            </span>
-            <span>
-              <strong>Add documents</strong>
-              Drop PDF, Markdown or text files
-            </span>
-          </button>
+        <SectionHead
+          label="Knowledge"
+          count={documents?.length}
+          open={docsOpen}
+          onToggle={toggleDocs}
+          controls="doc-list"
+        >
+          {canUpload ? (
+            <button
+              type="button"
+              className="icon-btn small"
+              onClick={() => input.current?.click()}
+              aria-label="Add documents"
+              title="Add documents"
+            >
+              <Icon name="plus" />
+            </button>
+          ) : null}
+        </SectionHead>
+        {canUpload ? (
           <input
             ref={input}
             type="file"
@@ -190,35 +348,54 @@ export function Sidebar({
               e.target.value = "";
             }}
           />
-        </>
-      ) : null}
-
-      <ul className="docs">
-        {uploading.map((name) => (
-          <li key={`up-${name}`} className="doc busy">
-            <span className={`doc-icon ${kind(name)}`} aria-hidden="true">
-              <Icon name="loader" className="icon spin" />
-            </span>
-            <div className="doc-body">
-              <div className="doc-name">{name}</div>
-              <div className="doc-meta">Reading and indexing…</div>
-            </div>
-          </li>
-        ))}
-        {documents?.map((doc) => (
-          <DocumentRow
-            key={doc.docId}
-            doc={doc}
-            readOnly={readOnly}
-            onDelete={onDelete}
-          />
-        ))}
-        {documents && documents.length === 0 && uploading.length === 0 ? (
-          <li className="docs-empty">
-            No documents yet. Add some, and ask questions about them.
-          </li>
         ) : null}
-      </ul>
+
+        {docsOpen ? (
+          <div id="doc-list">
+            {canUpload ? (
+              <button
+                type="button"
+                className="dropzone"
+                onClick={() => input.current?.click()}
+              >
+                <span className="dropzone-icon">
+                  <Icon name="upload" />
+                </span>
+                <span>
+                  <strong>Add documents</strong>
+                  Drop PDF, Markdown or text files
+                </span>
+              </button>
+            ) : null}
+            <ul className="docs">
+              {uploading.map((name) => (
+                <li key={`up-${name}`} className="doc busy">
+                  <span className={`doc-icon ${kind(name)}`} aria-hidden="true">
+                    <Icon name="loader" className="icon spin" />
+                  </span>
+                  <div className="doc-body">
+                    <div className="doc-name">{name}</div>
+                    <div className="doc-meta">Reading and indexing…</div>
+                  </div>
+                </li>
+              ))}
+              {documents?.map((doc) => (
+                <DocumentRow
+                  key={doc.docId}
+                  doc={doc}
+                  readOnly={readOnly}
+                  onDelete={onDelete}
+                />
+              ))}
+              {documents && documents.length === 0 && uploading.length === 0 ? (
+                <li className="list-empty">
+                  No documents yet. Add some, and ask questions about them.
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        ) : null}
+      </div>
 
       <div className="sidebar-foot">
         {status ? (

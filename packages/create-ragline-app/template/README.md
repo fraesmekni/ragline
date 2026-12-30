@@ -22,6 +22,7 @@ The app starts with three sample documents from a fictional outdoor shop (in `do
 
 - **Hybrid search:** keyword search runs next to the vector search, so exact codes and names are found. Turn it off with `RAGLINE_HYBRID=false`.
 - **Follow-up questions:** the conversation is sent with each question, so "how much is it?" works.
+- **Chat history:** chats are saved in the browser (`localStorage`), listed in the sidebar by date. Nothing is stored on the server, so each visitor only sees their own chats.
 - **Citations:** answers cite their sources as [1], [2]. Click one to read the passage.
 
 ## Change the model or the database

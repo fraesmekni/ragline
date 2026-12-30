@@ -23,3 +23,15 @@ pnpm check   # typecheck, lint, format, tests, build, smoke test
 - Run `pnpm check` before pushing; CI runs the same checks.
 - New providers or stores belong in their own sub-path export (like `@faresmekni/ragline/mongodb`)
   and their SDKs must be optional peer dependencies.
+
+## Docs
+
+The docs site lives in `docs/` (Markdown, built with VitePress). Preview it while you edit:
+
+```bash
+pnpm docs:dev     # http://localhost:5173/ragline/
+pnpm docs:build   # the site and the API reference, in docs/.vitepress/dist
+```
+
+A change to the public API should update the matching guide page. The site is published to
+GitHub Pages on every push to `main`.

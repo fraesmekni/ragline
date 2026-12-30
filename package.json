@@ -9,7 +9,7 @@
     "type": "git",
     "url": "git+https://github.com/fraesmekni/ragline.git"
   },
-  "homepage": "https://github.com/fraesmekni/ragline#readme",
+  "homepage": "https://fraesmekni.github.io/ragline/",
   "bugs": {
     "url": "https://github.com/fraesmekni/ragline/issues"
   },
@@ -146,7 +146,10 @@
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm build && pnpm smoke",
     "prepublishOnly": "pnpm check",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "docs:api": "typedoc"
+    "docs:api": "typedoc",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs && typedoc --out docs/.vitepress/dist/api",
+    "docs:preview": "vitepress preview docs"
   },
   "engines": {
     "node": ">=20"
@@ -191,6 +194,7 @@
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0",
     "unpdf": "3.1.0",
+    "vitepress": "1.6.4",
     "vitest": "5.1.2",
     "zod": "4.6.7"
   },

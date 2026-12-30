@@ -9,6 +9,7 @@ export default defineConfig({
     "src/memory.ts",
     "src/mongodb.ts",
     "src/postgres.ts",
+    "src/rerank.ts",
   ],
   format: ["esm", "cjs"],
   dts: true,

@@ -20,6 +20,8 @@ import type {
   MetadataFilter,
   SkippedFile,
   QueryAnswer,
+  Reranker,
+  SearchResult,
   StreamingAnswer,
   VectorStore,
 } from "./types";
@@ -102,6 +104,26 @@ export interface RAGConfig {
    * @default false
    */
   hybrid?: boolean;
+  /**
+   * Re-scores the retrieved chunks with a model that reads the question and
+   * each chunk together, then keeps the best `topK`. More accurate than
+   * embeddings alone, at the cost of one extra call per query.
+   * @example cohereReranker() // from "@faresmekni/ragline/rerank"
+   * @example llmReranker(ollama.chat("llama3.2")) // free and local
+   */
+  reranker?: Reranker;
+  /**
+   * With a `reranker`: how many chunks to retrieve and hand to it, before
+   * keeping the best `topK`. Can be overridden per call.
+   * @default 20 // or topK, if larger
+   */
+  rerankCandidates?: number;
+  /**
+   * With a `reranker`: drops chunks it scores below this, on its own scale
+   * (0 to 1 for the built-in rerankers). Can be overridden per call.
+   * @default 0 // keep every result
+   */
+  minRerankScore?: number;
   /**
    * Maximum number of texts sent in one embedding request.
    * @default 96
@@ -234,6 +256,12 @@ export interface QueryOptions {
    * search. This is one extra, short LLM call. @default true
    */
   rewriteQuestion?: boolean;
+  /** Set to false to skip the `RAGConfig.reranker` for this call. @default true */
+  rerank?: boolean;
+  /** Chunks handed to the reranker. Overrides `RAGConfig.rerankCandidates`. */
+  rerankCandidates?: number;
+  /** Drops chunks the reranker scores below this. Overrides `RAGConfig.minRerankScore`. */
+  minRerankScore?: number;
 }
 
 /** What `ingest()` did. */
@@ -315,6 +343,7 @@ export function createRAG(config: RAGConfig): RAG {
   const defaultMinScore = config.minScore ?? 0;
   const defaultMaxGap = config.maxScoreGap ?? 1;
   const defaultHybrid = config.hybrid ?? false;
+  const defaultMinRerank = config.minRerankScore ?? 0;
 
   /** The store's keyword search, or an error explaining that hybrid search is unavailable. */
   function requireKeywordSearch(): NonNullable<VectorStore["keywordSearch"]> {
@@ -346,6 +375,13 @@ export function createRAG(config: RAGConfig): RAG {
   assertScore("minScore", defaultMinScore);
   assertScore("maxScoreGap", defaultMaxGap);
   if (defaultHybrid) requireKeywordSearch();
+  if (config.reranker !== undefined && typeof config.reranker?.rerank !== "function") {
+    throw new Error("reranker must have a rerank(query, passages) method.");
+  }
+  if (config.rerankCandidates !== undefined) {
+    assertPositiveInt("rerankCandidates", config.rerankCandidates);
+  }
+  assertFinite("minRerankScore", defaultMinRerank);
   assertPositiveInt("embedBatchSize", batchSize);
   assertPositiveInt("embedConcurrency", concurrency);
   for (const [name, value] of Object.entries(limits)) {
@@ -535,6 +571,40 @@ export function createRAG(config: RAGConfig): RAG {
       : question;
   }
 
+  /**
+   * Asks the reranker to score each chunk, then keeps the best `topK` that
+   * reach `minRerankScore`, best first.
+   */
+  async function rerank(
+    reranker: Reranker,
+    question: string,
+    found: SearchResult[],
+    topK: number,
+    minRerankScore: number,
+  ): Promise<SearchResult[]> {
+    if (found.length === 0) return found;
+    const scores = await reranker.rerank(
+      question,
+      found.map((s) => s.text),
+    );
+    if (
+      !Array.isArray(scores) ||
+      scores.length !== found.length ||
+      !scores.every((n) => typeof n === "number" && Number.isFinite(n))
+    ) {
+      throw new RaglineError(
+        "PROVIDER_ERROR",
+        `Reranker returned ${Array.isArray(scores) ? scores.length : "no"} scores for ` +
+          `${found.length} passages; expected one number per passage.`,
+      );
+    }
+    return found
+      .map((s, i) => ({ ...s, rerankScore: scores[i] }))
+      .filter((s) => s.rerankScore >= minRerankScore)
+      .sort((a, b) => b.rerankScore - a.rerankScore)
+      .slice(0, topK);
+  }
+
   async function query(
     question: string,
     opts: QueryOptions = {},
@@ -550,26 +620,37 @@ export function createRAG(config: RAGConfig): RAG {
     const hybrid = opts.hybrid ?? defaultHybrid;
     const keywordSearch = hybrid ? requireKeywordSearch() : undefined;
     const history = recentHistory(opts.history);
+    const reranker = opts.rerank === false ? undefined : config.reranker;
+    const candidates =
+      opts.rerankCandidates ?? config.rerankCandidates ?? Math.max(20, topK);
+    assertPositiveInt("rerankCandidates", candidates);
+    const minRerankScore = opts.minRerankScore ?? defaultMinRerank;
+    assertFinite("minRerankScore", minRerankScore);
     queryLimiter.take("queries");
 
+    // With a reranker, retrieve more chunks than needed and let it pick the best.
+    const fetchK = reranker ? Math.max(candidates, topK) : topK;
     const search = await searchQuestion(question, history, opts.rewriteQuestion ?? true);
     const [queryVector] = await config.embedder.embed([search]);
     const found = keywordSearch
       ? fuseResults(
           ...(await Promise.all([
-            config.store.search(queryVector, topK, scope, { filter }),
-            keywordSearch(search, queryVector, topK, scope, { filter }),
+            config.store.search(queryVector, fetchK, scope, { filter }),
+            keywordSearch(search, queryVector, fetchK, scope, { filter }),
           ])),
-          topK,
+          fetchK,
         )
-      : await config.store.search(queryVector, topK, scope, { filter });
+      : await config.store.search(queryVector, fetchK, scope, { filter });
     // Checked again here, so a store that ignores the filter cannot leak other data.
     // Exact keyword matches are kept even when their meaning scores low.
     const matching = found.filter(
       (s) => matchesFilter(s.metadata, filter) && (s.keywordMatch || s.score >= minScore),
     );
     const best = Math.max(...matching.map((s) => s.score));
-    const sources = matching.filter((s) => s.keywordMatch || best - s.score <= maxGap);
+    const kept = matching.filter((s) => s.keywordMatch || best - s.score <= maxGap);
+    const sources = reranker
+      ? await rerank(reranker, search, kept, topK, minRerankScore)
+      : kept;
 
     const messages = buildMessages(question, sources, history);
     if (opts.stream) {
@@ -648,6 +729,12 @@ export function createRAG(config: RAGConfig): RAG {
 function assertScore(name: string, value: number): void {
   if (typeof value !== "number" || !(value >= 0 && value <= 1)) {
     throw new Error(`${name} must be between 0 and 1, got ${value}.`);
+  }
+}
+
+function assertFinite(name: string, value: number): void {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new Error(`${name} must be a number, got ${value}.`);
   }
 }
 

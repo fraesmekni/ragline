@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Reranking: set `reranker` in `createRAG()` to re-score the retrieved chunks with a model
+  that reads the question and each chunk together, then keep the best `topK`. Sources get a
+  `rerankScore` and are sorted by it. New options `rerankCandidates` (default 20) and
+  `minRerankScore`, also per query, plus `rerank: false` to skip it for one call.
+- `@faresmekni/ragline/rerank`: `cohereReranker()`, `jinaReranker()`, `voyageReranker()`
+  and `llmReranker(llm)`, which uses any chat model, so reranking also works free and
+  locally with Ollama. Custom rerankers implement the new `Reranker` interface.
+
 ## [0.4.0] - 2026-12-30
 
 ### Added

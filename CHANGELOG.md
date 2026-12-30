@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
 ### Added
 
 - Reranking: set `reranker` in `createRAG()` to re-score the retrieved chunks with a model
@@ -123,6 +125,7 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.5.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.3.0
 [0.2.1]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.1

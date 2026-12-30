@@ -4,7 +4,7 @@
 [![npm](https://img.shields.io/npm/v/%40faresmekni%2Fragline.svg)](https://www.npmjs.com/package/@faresmekni/ragline)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, any Vercel AI SDK model (Claude, Gemini, Mistral...), or free local models with Ollama and no API key. Hybrid search finds exact words like product codes too. No Python, no framework, zero runtime dependencies.
+**Chat with your own data in about 10 lines of TypeScript.** RAG for Node.js, with MongoDB Atlas Vector Search and Postgres (pgvector) built in. Use OpenAI, any Vercel AI SDK model (Claude, Gemini, Mistral...), or free local models with Ollama and no API key. Hybrid search finds exact words like product codes too, and reranking puts the best source first. No Python, no framework, zero runtime dependencies.
 
 <!-- Demo GIF goes here once recorded: ![Ragline demo](docs/demo.gif) -->
 
@@ -63,11 +63,12 @@ Most RAG tooling is Python-first, and the JavaScript options are large framework
 
 - **Your database, not a new one.** MongoDB Atlas and PostgreSQL (pgvector, including Supabase and Neon) are built in, so your app adds RAG without a second database. The vector index is created automatically, which is usually the step where people get stuck.
 - **Free and private when you want it.** Run on local models with [Ollama](#local-models-with-ollama): no API key, and your documents never leave your machine. Switching to OpenAI, or to [any AI SDK model](#any-model-with-the-vercel-ai-sdk) such as Claude or Gemini, is two lines.
-- **Built for real chats.** [Follow-up questions](#follow-up-questions), [hybrid search](#hybrid-search) for exact words such as product codes, [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
+- **Built for real chats.** [Follow-up questions](#follow-up-questions), [hybrid search](#hybrid-search) for exact words such as product codes, [reranking](#reranking) that puts the best source first, [metadata filters](#filtering-by-metadata) and [relevance thresholds](#relevance-threshold) that hide weak sources.
+- **Measure, don't guess.** [Evaluations](#evaluations) score the search and the answers on your own test questions, so you can see whether a setting helps.
 - **Chat with data you already have.** `rag.ingest(records)` turns documents from any collection into searchable knowledge, embedded in batches.
 - **Safe by default.** Tenant isolation enforced in the store, retrieved text kept out of the system prompt, cost and rate limits on every pipeline, secrets masked in errors.
 - **Cheap to run.** Embeddings are cached, so re-ingesting unchanged documents costs nothing.
-- **Small.** About 50 KB built, no runtime dependencies. Providers are separate imports, so you only load what you use.
+- **Small.** The core is about 40 KB built, with no runtime dependencies. Providers, stores, rerankers and evaluations are separate imports, so you only load what you use.
 
 ### Why not LangChain.js?
 
@@ -545,7 +546,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.4: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.5: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, reranking, evaluations, PDF/Word/HTML/CSV/Markdown loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 
@@ -553,12 +554,12 @@ Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.i
 
 Planned, roughly in this order. Plans can change: [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need, or to vote on an existing one.
 
-- **Reranking:** a second pass that puts the most useful sources first, for more accurate answers.
-- **Evaluations:** measure answer quality on your own questions, to tune `minScore`, chunk size and models with numbers instead of guesses.
-- **More file types:** Word (.docx), HTML and CSV.
 - **Observability:** the cost, speed and sources of every question.
 - **create-ragline-app:** login with one knowledge base per user, and chat history saved in your database.
 - **A docs site** with guides and recipes.
+- **More file types:** Excel (.xlsx), PowerPoint (.pptx) and scanned PDFs (OCR).
+
+Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), and [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text).
 
 ## Development
 

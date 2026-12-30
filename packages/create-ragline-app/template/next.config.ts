@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // let Node load these packages as they are instead of bundling them.
   serverExternalPackages: ["@faresmekni/ragline", "unpdf", "pg", "mongodb"],
   poweredByHeader: false,
+  // Lets the dev server work at http://127.0.0.1:3000 too, not only localhost.
+  allowedDevOrigins: ["127.0.0.1"],
   async headers() {
     return [
       {

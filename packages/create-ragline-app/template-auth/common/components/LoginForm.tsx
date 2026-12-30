@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { brand } from "@/lib/brand";
 import { Icon } from "./icons";
@@ -20,6 +20,10 @@ export function LoginForm({
   const [error, setError] = useState<string>();
   // A message after an email was sent: confirm your email, reset your password.
   const [notice, setNotice] = useState<string>();
+  // The buttons work once the page's code has loaded. Before that, the browser
+  // would send the form itself and could put the password in the address bar.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
 
   const switchTo = (next: Mode) => {
     setMode(next);
@@ -154,7 +158,7 @@ export function LoginForm({
           </>
         ) : null}
 
-        <form className="login-form" onSubmit={(e) => void submit(e)}>
+        <form className="login-form" method="post" onSubmit={(e) => void submit(e)}>
           {signUp ? (
             <label>
               <span>Name</span>
@@ -199,7 +203,7 @@ export function LoginForm({
               {error}
             </p>
           ) : null}
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy || !ready}>
             {busy ? <Icon name="loader" className="icon spin" /> : null}
             {forgot ? "Send the link" : signUp ? "Create account" : "Sign in"}
           </button>

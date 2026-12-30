@@ -1,4 +1,12 @@
-import { describeError, getRag, hybrid, missingEnv, readOnly, setup } from "@/lib/server";
+import {
+  describeError,
+  getRag,
+  hybrid,
+  missingEnv,
+  readOnly,
+  rerank,
+  setup,
+} from "@/lib/server";
 import type { Status } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -6,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 /** Whether the app can answer, and how it is set up. Also warms up the pipeline. */
 export async function GET(): Promise<Response> {
-  const base = { missing: missingEnv(), setup, hybrid, readOnly };
+  const base = { missing: missingEnv(), setup, hybrid, rerank, readOnly };
   try {
     await getRag();
     return Response.json({ ...base, ready: true } satisfies Status);

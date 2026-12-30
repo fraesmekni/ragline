@@ -24,7 +24,10 @@
   --warning: #b45309;
   --warning-soft: #fffbeb;
   --pdf: #e5484d;
-  --md: #3e63dd;
+  --word: #2b5cd9;
+  --web: #e5732a;
+  --csv: #1e9a5a;
+  --md: #6e56cf;
   --txt: #7a7873;
 
   --shadow-sm: 0 1px 2px rgba(20, 20, 15, 0.05);
@@ -67,7 +70,10 @@
   --warning: #fbbf24;
   --warning-soft: rgba(251, 191, 36, 0.1);
   --pdf: #ff6369;
-  --md: #849dff;
+  --word: #6f9bff;
+  --web: #ff9a5c;
+  --csv: #4cc38a;
+  --md: #a594f9;
   --txt: #8e8e96;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -506,6 +512,15 @@ button:disabled {
 }
 .doc-icon.pdf {
   background: var(--pdf);
+}
+.doc-icon.word {
+  background: var(--word);
+}
+.doc-icon.web {
+  background: var(--web);
+}
+.doc-icon.csv {
+  background: var(--csv);
 }
 .doc-icon.md {
   background: var(--md);

@@ -7,14 +7,25 @@ import { Icon } from "./icons";
 import type { Conversation } from "./useChat";
 
 export type Theme = "light" | "dark" | "system";
-export const ACCEPT = ".pdf,.md,.markdown,.txt";
+export const ACCEPT = ".pdf,.docx,.html,.htm,.csv,.tsv,.md,.markdown,.txt";
 
 /** "docs/returns-and-refunds.md" → "returns-and-refunds.md" */
 export const fileName = (docId: string) => docId.split("/").pop() ?? docId;
 
-function kind(docId: string): "pdf" | "md" | "txt" {
-  const ext = docId.slice(docId.lastIndexOf(".") + 1).toLowerCase();
-  return ext === "pdf" ? "pdf" : ext === "md" || ext === "markdown" ? "md" : "txt";
+const KINDS: Record<string, "pdf" | "word" | "web" | "csv" | "md" | "txt"> = {
+  pdf: "pdf",
+  docx: "word",
+  html: "web",
+  htm: "web",
+  csv: "csv",
+  tsv: "csv",
+  md: "md",
+  markdown: "md",
+};
+
+/** The file's kind, for its colored icon. */
+function kind(docId: string) {
+  return KINDS[docId.slice(docId.lastIndexOf(".") + 1).toLowerCase()] ?? "txt";
 }
 
 /** A delete button's state: a second click within 3 seconds confirms. */
@@ -160,7 +171,7 @@ function DocumentRow({
   return (
     <li className={`doc${busy ? " busy" : ""}`}>
       <span className={`doc-icon ${type}`} aria-hidden="true">
-        {type.toUpperCase()}
+        {type === "word" ? "DOC" : type.toUpperCase()}
       </span>
       <div className="doc-body">
         <div className="doc-name" title={doc.docId}>
@@ -363,7 +374,7 @@ export function Sidebar({
                 </span>
                 <span>
                   <strong>Add documents</strong>
-                  Drop PDF, Markdown or text files
+                  Drop PDF, Word, HTML, CSV or text files
                 </span>
               </button>
             ) : null}
@@ -403,6 +414,15 @@ export function Sidebar({
             <div className="setup-row" title="AI model">
               <Icon name="spark" />
               <span>{status.setup.model}</span>
+              {status.rerank ? (
+                <span
+                  className="tag accent"
+                  title="Sources are re-scored for more accurate answers"
+                  style={{ marginLeft: "auto" }}
+                >
+                  reranked
+                </span>
+              ) : null}
             </div>
             <div className="setup-row" title="Database">
               <Icon name="database" />

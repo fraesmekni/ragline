@@ -48,10 +48,14 @@ export function ragFile(model, store) {
   const s = STORES[store];
   const options = [
     `    embedder: ${m.embedder},`,
-    `    llm: ${m.llm},`,
+    "    llm,",
     `    store: ${s.code},`,
     "    // Keyword search next to the vector search, for codes and names. RAGLINE_HYBRID=false turns it off.",
     '    hybrid: process.env.RAGLINE_HYBRID !== "false",',
+    "    // RAGLINE_RERANK=true re-scores the sources for more accurate answers: with Cohere",
+    "    // when COHERE_API_KEY is set, otherwise with your chat model (one short call per source).",
+    '    reranker: process.env.RAGLINE_RERANK === "true" ? reranker(llm) : undefined,',
+    "    rerankCandidates: 10,",
   ];
   if (m.tuning) {
     options.push(
@@ -73,8 +77,12 @@ export function ragFile(model, store) {
     "// Your AI model and your database. This is the only file that knows about them:",
     "// change them here, and the rest of the app keeps working.",
     "// Docs: https://github.com/fraesmekni/ragline#readme",
-    'import { createRAG } from "@faresmekni/ragline";',
-    ...[...m.imports, ...s.imports].sort(),
+    'import { createRAG, type LLM } from "@faresmekni/ragline";',
+    ...[
+      ...m.imports,
+      ...s.imports,
+      'import { cohereReranker, llmReranker } from "@faresmekni/ragline/rerank";',
+    ].sort(),
     "",
     "/** Environment variables this setup needs. The app shows a setup screen until they are set. */",
     `export const requiredEnv: string[] = ${JSON.stringify(requiredEnv(model, store))};`,
@@ -82,7 +90,12 @@ export function ragFile(model, store) {
     "/** Shown in the sidebar. */",
     `export const setup = { model: ${JSON.stringify(m.display)}, store: ${JSON.stringify(s.display)} };`,
     "",
+    "function reranker(llm: LLM) {",
+    "  return process.env.COHERE_API_KEY ? cohereReranker() : llmReranker(llm);",
+    "}",
+    "",
     "export function buildRag() {",
+    `  const llm = ${m.llm};`,
     "  return createRAG({",
     ...options,
     "  });",
@@ -145,6 +158,8 @@ export function envFiles(model, store) {
   lines.push(
     "# Optional:",
     "# RAGLINE_HYBRID=false      # vector search only",
+    "# RAGLINE_RERANK=true       # re-score sources for more accurate answers (slower)",
+    "# COHERE_API_KEY=           # with RAGLINE_RERANK: rerank with Cohere instead of the chat model",
     "# RAGLINE_READ_ONLY=true    # hide upload and delete, e.g. for a public demo",
     "",
   );

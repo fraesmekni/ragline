@@ -1,6 +1,6 @@
 # {{title}}
 
-A "chat with your documents" app: upload PDFs, Markdown or text files, then ask questions and get answers with sources you can check. Built with [Next.js](https://nextjs.org) and [Ragline](https://github.com/fraesmekni/ragline).
+A "chat with your documents" app: upload PDF, Word, HTML, CSV, Markdown or text files, then ask questions and get answers with sources you can check. Built with [Next.js](https://nextjs.org) and [Ragline](https://github.com/fraesmekni/ragline).
 
 **Setup:** {{model}} · {{store}}
 
@@ -12,9 +12,9 @@ The app starts with three sample documents from a fictional outdoor shop (in `do
 
 ## Use the app
 
-1. **Add documents.** Drag files onto the sidebar, or click **Add documents**. PDF, Markdown and text files work. Uploading a file with the same name again replaces the old version.
+1. **Add documents.** Drag files onto the sidebar, or click **Add documents**. PDF, Word (.docx), HTML, CSV, Markdown and text files work. Uploading a file with the same name again replaces the old version.
 2. **Ask a question.** The sources are found first, then the answer is written word by word. Click the stop button to cut it short.
-3. **Check the sources.** Answers cite their sources as [1], [2]. Click a number or a source card to read the passage, with its page number for PDFs. **exact match** means the passage contains the exact words you typed, such as a product code.
+3. **Check the sources.** Answers cite their sources as [1], [2]. Click a number or a source card to read the passage, with its page number for PDFs and its row for CSV files. **exact match** means the passage contains the exact words you typed, such as a product code.
 4. **Ask follow-ups.** "How much is it?" works: the app knows what "it" refers to.
 5. **Find earlier chats.** **New chat** starts over. Earlier chats are listed in the sidebar by date: click one to reopen it, or click the trash icon twice to delete it.
 
@@ -27,10 +27,11 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 | `lib/rag.ts`                 | Your AI model and database. The only file that knows about them.                                              |
 | `lib/server.ts`              | Creates the pipeline once, adds the sample docs to an empty knowledge base, turns errors into clear messages. |
 | `app/api/chat/route.ts`      | Answers a question as a stream: sources first, then the answer token by token.                                |
-| `app/api/documents/route.ts` | Lists, uploads (PDF, Markdown, text, up to 20 MB) and deletes documents.                                      |
+| `app/api/documents/route.ts` | Lists, uploads (PDF, Word, HTML, CSV, text, up to 20 MB) and deletes them.                                    |
 | `components/`                | The chat interface. Colors and spacing are in `app/globals.css`.                                              |
 
 - **Hybrid search:** keyword search runs next to the vector search, so exact codes and names are found. Turn it off with `RAGLINE_HYBRID=false`.
+- **Reranking (optional):** set `RAGLINE_RERANK=true` to re-score the 10 best sources before answering, for more accurate answers. It uses Cohere when `COHERE_API_KEY` is set, otherwise your chat model: one short extra call per source, so answers start a little later (and cost a little more with a cloud model). The sidebar shows **reranked** when it's on.
 - **Follow-up questions:** the conversation is sent with each question, so "how much is it?" works.
 - **Chat history:** chats are saved in the browser (`localStorage`), listed in the sidebar by date. Nothing is stored on the server, so each visitor only sees their own chats.
 - **Citations:** answers cite their sources as [1], [2]. Click one to read the passage.
@@ -39,7 +40,8 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 
 **Documents**
 
-- PDF, Markdown and plain text only. Word, HTML and images are not supported yet.
+- PDF, Word (.docx), HTML, CSV, Markdown and plain text. Old Word files (.doc), Excel files (.xlsx: save them as CSV) and images are not supported.
+- Each CSV row becomes its own passage, with the column names, so answers can cite the row.
 - Scanned PDFs (pictures of pages, with no text inside) are refused: there is no text recognition (OCR).
 - Up to 10 files per upload and 20 MB per file (`MAX_FILES` and `MAX_BYTES` in `app/api/documents/route.ts`). On Vercel, a request can't be larger than 4.5 MB: add bigger files from a script with `rag.ingest("./folder")`.
 - The sample documents are added only when the knowledge base is empty at the first start.

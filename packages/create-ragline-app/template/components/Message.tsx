@@ -35,6 +35,7 @@ function SourceList({
             <span className="source-n">{s.n}</span>
             <span className="source-title">{s.title}</span>
             {s.page ? <span className="source-page">p. {s.page}</span> : null}
+            {s.row ? <span className="source-page">row {s.row}</span> : null}
             {s.keywordMatch ? <span className="tag accent">exact match</span> : null}
           </button>
         ))}
@@ -48,6 +49,7 @@ function SourceList({
               {open.page ? (
                 <span className="source-page"> · page {open.page}</span>
               ) : null}
+              {open.row ? <span className="source-page"> · row {open.row}</span> : null}
             </span>
             <button
               type="button"

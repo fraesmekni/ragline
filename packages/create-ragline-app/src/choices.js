@@ -1,5 +1,5 @@
 /** The Ragline version generated apps depend on. */
-export const RAGLINE_VERSION = "^0.4.0";
+export const RAGLINE_VERSION = "^0.5.0";
 
 /** Exact versions, so every generated app installs the same, tested set. */
 /** @type {Record<string, string>} */

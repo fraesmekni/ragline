@@ -7,6 +7,8 @@ export interface Source {
   docId: string;
   title: string;
   page?: number;
+  /** The row of a CSV file, as a spreadsheet numbers it. */
+  row?: number;
   text: string;
   /** Found by the keyword search (an exact word, code or name). */
   keywordMatch?: boolean;
@@ -24,6 +26,7 @@ export interface Status {
   missing: string[];
   setup: { model: string; store: string };
   hybrid: boolean;
+  rerank: boolean;
   readOnly: boolean;
 }
 

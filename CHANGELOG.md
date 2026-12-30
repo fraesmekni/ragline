@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-30
+
 ### Added
 
 - `create-ragline-app`: `npx create-ragline-app` creates a Next.js chat app with streamed
@@ -93,6 +95,7 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.4.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.3.0
 [0.2.1]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.1
 [0.2.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.2.0

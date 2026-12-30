@@ -224,6 +224,9 @@ export interface FileInput {
  */
 export type IngestSource = string | TextInput | TextInput[] | FileInput;
 
+/** Per-call options for `retrieve()`: every `query()` option but `stream`. */
+export type RetrieveOptions = Omit<QueryOptions, "stream">;
+
 /** Per-call options for `query()`. */
 export interface QueryOptions {
   /** How many chunks to retrieve for this call. Overrides `RAGConfig.topK`. */
@@ -304,6 +307,12 @@ export interface RAG {
     question: string,
     opts: QueryOptions & { stream: true },
   ): Promise<StreamingAnswer>;
+  /**
+   * Finds the sources for a question without asking the LLM: the same search,
+   * filters and reranking as `query()`, for search pages and evaluations.
+   * @example const sources = await rag.retrieve("refund policy", { topK: 10 });
+   */
+  retrieve(question: string, opts?: RetrieveOptions): Promise<SearchResult[]>;
   /**
    * Removes a document and all its chunks, e.g. a discontinued product.
    * Does nothing if it is not stored.
@@ -605,10 +614,11 @@ export function createRAG(config: RAGConfig): RAG {
       .slice(0, topK);
   }
 
-  async function query(
+  /** Finds the sources for a question: everything `query()` does before the LLM. */
+  async function findSources(
     question: string,
-    opts: QueryOptions = {},
-  ): Promise<QueryAnswer | StreamingAnswer> {
+    opts: RetrieveOptions,
+  ): Promise<{ sources: SearchResult[]; history: HistoryMessage[] }> {
     checkQuestion(question);
     const topK = opts.topK ?? defaultTopK;
     assertPositiveInt("topK", topK);
@@ -651,7 +661,14 @@ export function createRAG(config: RAGConfig): RAG {
     const sources = reranker
       ? await rerank(reranker, search, kept, topK, minRerankScore)
       : kept;
+    return { sources, history };
+  }
 
+  async function query(
+    question: string,
+    opts: QueryOptions = {},
+  ): Promise<QueryAnswer | StreamingAnswer> {
+    const { sources, history } = await findSources(question, opts);
     const messages = buildMessages(question, sources, history);
     if (opts.stream) {
       return { textStream: config.llm.stream(messages), sources };
@@ -709,6 +726,13 @@ export function createRAG(config: RAGConfig): RAG {
     },
 
     query: query as RAG["query"],
+
+    async retrieve(
+      question: string,
+      opts: RetrieveOptions = {},
+    ): Promise<SearchResult[]> {
+      return (await findSources(question, opts)).sources;
+    },
 
     async deleteDocument(docId: string): Promise<void> {
       if (typeof docId !== "string" || !docId) {

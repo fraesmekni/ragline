@@ -95,3 +95,33 @@ for (const [label, rerank, core, memory] of [
   assert.equal(sources[0].rerankScore, 0.9);
 }
 console.log("smoke rerank: ok");
+
+// Evaluations: built entry points, in both forms, through a full run.
+for (const [label, evalMod, core, memory] of [
+  [
+    "esm",
+    await import("../dist/eval.js"),
+    await import("../dist/index.js"),
+    await import("../dist/memory.js"),
+  ],
+  [
+    "cjs",
+    load("../dist/eval.cjs"),
+    load("../dist/index.cjs"),
+    load("../dist/memory.cjs"),
+  ],
+]) {
+  const rag = core.createRAG({
+    embedder: fakeEmbedder,
+    store: memory.memoryStore(),
+    llm: fakeLLM,
+  });
+  await rag.ingest([{ docId: "cat", text: "the cat sat" }]);
+  const report = await evalMod.evaluate(rag, [
+    { question: "cat?", expectedDocs: ["cat"], mustInclude: ["ok"] },
+  ]);
+  assert.equal(report.summary.hitRate, 1, `${label} hitRate`);
+  assert.equal(report.summary.passRate, 1, `${label} passRate`);
+  assert.match(evalMod.formatReport(report), /Every question passed/);
+}
+console.log("smoke eval: ok");

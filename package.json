@@ -20,6 +20,7 @@
     "embeddings",
     "vector-search",
     "reranking",
+    "evaluation",
     "openai",
     "ollama",
     "ai-sdk",
@@ -116,6 +117,16 @@
       "require": {
         "types": "./dist/rerank.d.cts",
         "default": "./dist/rerank.cjs"
+      }
+    },
+    "./eval": {
+      "import": {
+        "types": "./dist/eval.d.ts",
+        "default": "./dist/eval.js"
+      },
+      "require": {
+        "types": "./dist/eval.d.cts",
+        "default": "./dist/eval.cjs"
       }
     },
     "./package.json": "./package.json"

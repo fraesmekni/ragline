@@ -9,7 +9,8 @@
     "src/memory.ts",
     "src/mongodb.ts",
     "src/postgres.ts",
-    "src/rerank.ts"
+    "src/rerank.ts",
+    "src/eval.ts"
   ],
   "out": "docs-api",
   "readme": "README.md",

@@ -15,6 +15,14 @@ All notable changes to this project are documented here. The format follows
 - `@faresmekni/ragline/rerank`: `cohereReranker()`, `jinaReranker()`, `voyageReranker()`
   and `llmReranker(llm)`, which uses any chat model, so reranking also works free and
   locally with Ollama. Custom rerankers implement the new `Reranker` interface.
+- Evaluations (`@faresmekni/ragline/eval`): `evaluate(rag, cases)` runs test questions and
+  measures the search (`expectedDocs`: hit rate, recall, MRR) and the answers (`mustInclude`,
+  and with a `judge` model, correctness against `expectedAnswer` and groundedness).
+  `formatReport()` prints a summary with the questions that need a look, and
+  `formatComparison()` puts several runs side by side. `retrievalOnly` tests the search
+  without any LLM call.
+- `rag.retrieve(question)`: the sources for a question, with the same search, filters and
+  reranking as `query()`, without calling the LLM.
 
 ## [0.4.0] - 2026-12-30
 

@@ -423,7 +423,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.3: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading, streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.4: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, text/Markdown/PDF loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Next: reranking, evaluation and more file types. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**
 

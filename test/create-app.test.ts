@@ -156,6 +156,7 @@ describe("create-ragline-app generator", () => {
     expect(local).toMatch(/^BETTER_AUTH_SECRET=c2VjcmV0$/m);
     expect(example).toContain("# GOOGLE_CLIENT_ID=");
     expect(example).toContain("# GITHUB_CLIENT_SECRET=");
+    expect(example).toContain("# ALLOWED_EMAILS=");
   });
 
   it("keeps the README blocks for the setup", () => {

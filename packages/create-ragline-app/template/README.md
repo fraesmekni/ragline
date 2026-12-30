@@ -165,7 +165,8 @@ This app has **no login**: anyone who can open it can upload and delete document
 <!-- /no-auth -->
 <!-- auth -->
 
-- Anyone can create an account, and every question costs API credits. To limit who can sign up, see [Better Auth's options](https://www.better-auth.com/docs/authentication/email-password) (for example `disableSignUp`) in `lib/auth-options.ts`.
+- Anyone can create an account, and every question costs API credits. To choose who can sign up, set `ALLOWED_EMAILS` in `.env.local`: exact addresses (`ada@example.com`), or a domain (`@example.com`) for Google and GitHub sign-ins, whose emails are verified. Email addresses aren't verified for email-and-password sign-ups, so create the allowed accounts yourself first.
+- Sign-in is protected against password guessing: 3 tries per 10 seconds per IP address, and an email address is locked for 15 minutes after 10 wrong passwords. On Vercel and most hosts this works as is. On your own server behind a proxy (nginx, Caddy...), make the proxy set `X-Forwarded-For` to the visitor's address, replacing any value the visitor sent, or the per-IP limit can be bypassed.
 - Set `BETTER_AUTH_URL` to your site's address, and keep `BETTER_AUTH_SECRET` secret: changing it signs everyone out.
 - Questions are limited to 60 per minute per server (`limits` in `lib/rag.ts`).
 

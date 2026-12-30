@@ -201,6 +201,9 @@ export function envFiles(model, store, auth = false, secret) {
       "# GITHUB_CLIENT_ID=",
       "# GITHUB_CLIENT_SECRET=",
       "",
+      "# Optional: who may create an account. Exact addresses, or a domain for Google/GitHub sign-ins.",
+      "# ALLOWED_EMAILS=ada@example.com, @example.com",
+      "",
     );
   }
   if (model === "ollama") {

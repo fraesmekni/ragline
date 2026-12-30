@@ -18,11 +18,20 @@ export function missingEnv(): string[] {
   return requiredEnv.filter((key) => !process.env[key]?.trim());
 }
 
-// One pipeline per server process, kept across hot reloads in development.
 // One pipeline per knowledge base, kept across hot reloads in development.
 const cache = globalThis as typeof globalThis & {
   __ragline?: Map<string, Promise<RAG>>;
 };
+
+/** The most pipelines kept at once: the least recently used are dropped. */
+const MAX_PIPELINES = 500;
+
+/** Refuses a request body larger than `max` bytes before reading it. */
+export function checkSize(request: Request, max: number): void {
+  if (Number(request.headers.get("content-length") ?? 0) > max) {
+    throw new UserError("This request is too large.", 413);
+  }
+}
 
 /**
  * The pipeline for whoever sent the request: with login, the signed-in user's
@@ -42,12 +51,19 @@ export function getRag(tenantId?: string): Promise<RAG> {
   const pipelines = (cache.__ragline ??= new Map());
   const key = tenantId ?? "";
   let rag = pipelines.get(key);
-  if (!rag) {
+  if (rag) {
+    pipelines.delete(key); // most recently used last
+    pipelines.set(key, rag);
+  } else {
     rag = start(tenantId).catch((err: unknown) => {
       pipelines.delete(key); // try again on the next request
       throw err;
     });
     pipelines.set(key, rag);
+    if (pipelines.size > MAX_PIPELINES) {
+      const oldest = pipelines.keys().next().value;
+      if (oldest !== undefined) pipelines.delete(oldest);
+    }
   }
   return rag;
 }

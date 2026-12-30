@@ -22,6 +22,9 @@ export async function PUT(request: Request, context: Context): Promise<Response>
   try {
     const user = await currentUser();
     const id = await chatId(context);
+    if (Number(request.headers.get("content-length") ?? 0) > MAX_BYTES) {
+      throw new UserError("This chat is too long to save.", 413);
+    }
     const body = await request.text();
     if (body.length > MAX_BYTES)
       throw new UserError("This chat is too long to save.", 413);

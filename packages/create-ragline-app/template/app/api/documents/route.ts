@@ -1,4 +1,11 @@
-import { describeError, errorResponse, ragFor, readOnly, UserError } from "@/lib/server";
+import {
+  checkSize,
+  describeError,
+  errorResponse,
+  ragFor,
+  readOnly,
+  UserError,
+} from "@/lib/server";
 import type { UploadResult } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -45,6 +52,9 @@ export async function GET(): Promise<Response> {
 export async function POST(request: Request): Promise<Response> {
   try {
     denyIfReadOnly();
+    // Signed in first (with login), then the size, then read the files.
+    const rag = await ragFor();
+    checkSize(request, MAX_FILES * MAX_BYTES + 1024 * 1024);
     const form = await request.formData().catch(() => {
       throw new UserError("Send the files as multipart form data.");
     });
@@ -53,7 +63,6 @@ export async function POST(request: Request): Promise<Response> {
     if (files.length > MAX_FILES)
       throw new UserError(`Upload at most ${MAX_FILES} files at once.`);
 
-    const rag = await ragFor();
     const results: UploadResult[] = [];
     for (const file of files) {
       const name = cleanName(file.name);

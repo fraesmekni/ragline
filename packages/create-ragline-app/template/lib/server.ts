@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { RaglineError } from "@faresmekni/ragline";
 import type { RAG } from "@faresmekni/ragline";
+import { UserError } from "./errors";
 import { buildRag, requiredEnv, setup } from "./rag";
+import { currentUser } from "./user";
+
+export { UserError };
 
 /** Upload and delete are hidden when true, e.g. for a public demo. */
 export const readOnly = process.env.RAGLINE_READ_ONLY === "true";
@@ -15,40 +19,49 @@ export function missingEnv(): string[] {
 }
 
 // One pipeline per server process, kept across hot reloads in development.
-const cache = globalThis as typeof globalThis & { __ragline?: Promise<RAG> };
+// One pipeline per knowledge base, kept across hot reloads in development.
+const cache = globalThis as typeof globalThis & {
+  __ragline?: Map<string, Promise<RAG>>;
+};
 
 /**
- * The app's RAG pipeline, created on first use. When the knowledge base is
- * empty, the sample documents in ./docs are added, so the app works at once.
+ * The pipeline for whoever sent the request: with login, the signed-in user's
+ * own knowledge base, which no one else can see; without, the shared one.
  */
-export function getRag(): Promise<RAG> {
-  cache.__ragline ??= start().catch((err: unknown) => {
-    cache.__ragline = undefined; // try again on the next request
-    throw err;
-  });
-  return cache.__ragline;
+export async function ragFor(): Promise<RAG> {
+  const user = await currentUser();
+  return getRag(user?.id);
 }
 
-async function start(): Promise<RAG> {
-  const missing = missingEnv();
-  if (missing.length > 0) {
-    throw new UserError(`Add ${missing.join(", ")} to .env.local, then restart.`, 503);
-  }
-  const rag = buildRag();
-  if (existsSync("docs") && (await rag.listDocuments()).length === 0) {
-    await rag.ingest("docs");
+/**
+ * A RAG pipeline, created on first use. `tenantId` keeps each user's documents
+ * apart. When the shared knowledge base is empty, the sample documents in
+ * ./docs are added, so the app works at once.
+ */
+export function getRag(tenantId?: string): Promise<RAG> {
+  const pipelines = (cache.__ragline ??= new Map());
+  const key = tenantId ?? "";
+  let rag = pipelines.get(key);
+  if (!rag) {
+    rag = start(tenantId).catch((err: unknown) => {
+      pipelines.delete(key); // try again on the next request
+      throw err;
+    });
+    pipelines.set(key, rag);
   }
   return rag;
 }
 
-/** An error whose message is safe and useful to show in the app. */
-export class UserError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
+async function start(tenantId?: string): Promise<RAG> {
+  const missing = missingEnv();
+  if (missing.length > 0) {
+    throw new UserError(`Add ${missing.join(", ")} to .env.local, then restart.`, 503);
   }
+  const rag = buildRag(tenantId);
+  if (!tenantId && existsSync("docs") && (await rag.listDocuments()).length === 0) {
+    await rag.ingest("docs");
+  }
+  return rag;
 }
 
 /** Turns any error into a message for the page. Details stay in the server log. */

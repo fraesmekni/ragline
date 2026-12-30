@@ -1,4 +1,4 @@
-import { describeError, errorResponse, getRag, readOnly, UserError } from "@/lib/server";
+import { describeError, errorResponse, ragFor, readOnly, UserError } from "@/lib/server";
 import type { UploadResult } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -34,7 +34,7 @@ function denyIfReadOnly(): void {
 /** Lists the documents in the knowledge base. */
 export async function GET(): Promise<Response> {
   try {
-    const rag = await getRag();
+    const rag = await ragFor();
     return Response.json({ documents: await rag.listDocuments() });
   } catch (err) {
     return errorResponse(err);
@@ -53,7 +53,7 @@ export async function POST(request: Request): Promise<Response> {
     if (files.length > MAX_FILES)
       throw new UserError(`Upload at most ${MAX_FILES} files at once.`);
 
-    const rag = await getRag();
+    const rag = await ragFor();
     const results: UploadResult[] = [];
     for (const file of files) {
       const name = cleanName(file.name);
@@ -91,7 +91,7 @@ export async function DELETE(request: Request): Promise<Response> {
     denyIfReadOnly();
     const docId = new URL(request.url).searchParams.get("docId");
     if (!docId) throw new UserError("Which document? Pass ?docId=.");
-    const rag = await getRag();
+    const rag = await ragFor();
     await rag.deleteDocument(docId);
     return Response.json({ ok: true });
   } catch (err) {

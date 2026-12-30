@@ -9,7 +9,8 @@
   "files": [
     "index.js",
     "src",
-    "template"
+    "template",
+    "template-auth"
   ],
   "engines": {
     "node": ">=20"

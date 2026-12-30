@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { brand } from "@/lib/brand";
 import type { DocumentInfo, Status } from "@/lib/types";
+import { Account } from "./Account";
 import { Icon } from "./icons";
 import type { Conversation } from "./useChat";
 
@@ -409,6 +410,7 @@ export function Sidebar({
       </div>
 
       <div className="sidebar-foot">
+        <Account />
         {status ? (
           <div className="setup-card">
             <div className="setup-row" title="AI model">

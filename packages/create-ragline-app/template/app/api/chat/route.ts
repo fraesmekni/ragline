@@ -1,5 +1,5 @@
 import type { SearchResult } from "@faresmekni/ragline";
-import { describeError, errorResponse, getRag, UserError } from "@/lib/server";
+import { describeError, errorResponse, ragFor, UserError } from "@/lib/server";
 import type { ChatEvent, Source } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -51,7 +51,7 @@ export async function POST(request: Request): Promise<Response> {
     } | null;
     const question = typeof body?.question === "string" ? body.question.trim() : "";
     if (!question) throw new UserError("Ask a question.");
-    const rag = await getRag();
+    const rag = await ragFor();
     answer = await rag.query(question, {
       stream: true,
       history: readHistory(body?.history),

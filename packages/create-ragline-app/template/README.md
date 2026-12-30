@@ -8,9 +8,31 @@ A "chat with your documents" app: upload PDF, Word, HTML, CSV, Markdown or text 
 
 {{steps}}
 
+<!-- no-auth -->
+
 The app starts with three sample documents from a fictional outdoor shop (in `docs/`), so you can try it right away. Delete them in the sidebar once you've added your own.
+<!-- /no-auth -->
+<!-- auth -->
+
+Open the app and create an account with your email and a password (8 characters or more). Each account has its own documents and its own chats: nobody else sees them. The tables (or collections) for accounts and chats are created at the first start.
+
+### Sign in with Google or GitHub (optional)
+
+The buttons appear on the sign-in page once both keys of a provider are in `.env.local`:
+
+- **Google:** in [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an OAuth client (Web application) with the redirect URI `http://localhost:3000/api/auth/callback/google`. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+- **GitHub:** in [GitHub > Settings > Developer settings > OAuth Apps](https://github.com/settings/developers), create an app with the callback URL `http://localhost:3000/api/auth/callback/github`. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+
+Once deployed, add the same URLs with your site's address, and set `BETTER_AUTH_URL` to that address.
+<!-- /auth -->
 
 ## Use the app
+
+<!-- auth -->
+
+Sign in first. Your name and email are at the bottom of the sidebar, next to the sign-out button.
+
+<!-- /auth -->
 
 1. **Add documents.** Drag files onto the sidebar, or click **Add documents**. PDF, Word (.docx), HTML, CSV, Markdown and text files work. Uploading a file with the same name again replaces the old version.
 2. **Ask a question.** The sources are found first, then the answer is written word by word. Click the stop button to cut it short.
@@ -30,10 +52,33 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 | `app/api/documents/route.ts` | Lists, uploads (PDF, Word, HTML, CSV, text, up to 20 MB) and deletes them.                                    |
 | `components/`                | The chat interface. Colors and spacing are in `app/globals.css`.                                              |
 
+<!-- auth -->
+
+Login adds:
+
+- `lib/auth.ts` and `lib/auth-options.ts`: login with [Better Auth](https://www.better-auth.com), by email and password, Google or GitHub.
+- `lib/user.ts`: who is signed in. Each user's documents are kept apart with Ragline's `tenantId`.
+- `lib/chats.ts` and `app/api/chats/`: each user's chats, saved in your database.
+- `app/login/page.tsx` and `components/LoginForm.tsx`: the sign-in page.
+
+<!-- /auth -->
+
 - **Hybrid search:** keyword search runs next to the vector search, so exact codes and names are found. Turn it off with `RAGLINE_HYBRID=false`.
 - **Reranking (optional):** set `RAGLINE_RERANK=true` to re-score the 10 best sources before answering, for more accurate answers. It uses Cohere when `COHERE_API_KEY` is set, otherwise your chat model: one short extra call per source, so answers start a little later (and cost a little more with a cloud model). The sidebar shows **reranked** when it's on.
 - **Follow-up questions:** the conversation is sent with each question, so "how much is it?" works.
+
+<!-- no-auth -->
+
 - **Chat history:** chats are saved in the browser (`localStorage`), listed in the sidebar by date. Nothing is stored on the server, so each visitor only sees their own chats.
+
+<!-- /no-auth -->
+<!-- auth -->
+
+- **Login:** pages and API routes check the session. Documents are stored with the user's id (`tenantId`), so searches only see that user's documents.
+- **Chat history:** chats are saved in your database (`app_chats`), so they follow you to any device.
+
+<!-- /auth -->
+
 - **Citations:** answers cite their sources as [1], [2]. Click one to read the passage.
 
 ## Good to know
@@ -44,7 +89,12 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 - Each CSV row becomes its own passage, with the column names, so answers can cite the row.
 - Scanned PDFs (pictures of pages, with no text inside) are refused: there is no text recognition (OCR).
 - Up to 10 files per upload and 20 MB per file (`MAX_FILES` and `MAX_BYTES` in `app/api/documents/route.ts`). On Vercel, a request can't be larger than 4.5 MB: add bigger files from a script with `rag.ingest("./folder")`.
+
+<!-- no-auth -->
+
 - The sample documents are added only when the knowledge base is empty at the first start.
+
+<!-- /no-auth -->
 
 **Answers and search**
 
@@ -55,7 +105,17 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 
 **Chat history**
 
+<!-- no-auth -->
+
 - Chats are saved in this browser only. They don't follow you to another device or browser, and clearing the browser's data deletes them. The app keeps the last 50 chats, with up to 100 messages each.
+
+<!-- /no-auth -->
+<!-- auth -->
+
+- Chats are saved in your database, per account. The app shows the last 50 chats, with up to 100 messages each.
+
+<!-- /auth -->
+
 - The AI sees the recent messages of the open chat, not your other chats.
 
 **AI models**
@@ -93,15 +153,26 @@ Then add `DATABASE_URL` to `.env.local` and to `requiredEnv`. See the [Ragline d
 
 ## Before you deploy
 
+<!-- no-auth -->
+
 This app has **no login**: anyone who can open it can upload and delete documents, and every question costs API credits.
 
 - For a public demo, set `RAGLINE_READ_ONLY=true` to hide upload and delete.
-- For real users, add authentication (for example [Auth.js](https://authjs.dev) or [Clerk](https://clerk.com)), and give each customer their own knowledge base with Ragline's `tenantId`.
+- For real users, create the app again with login (`npx create-ragline-app --auth`): accounts, one knowledge base per user and chats saved in your database.
 - Use PostgreSQL or MongoDB: the in-memory store forgets everything on restart, and serverless hosts restart often.
 - Questions are limited to 60 per minute per server (`limits` in `lib/rag.ts`).
+
+<!-- /no-auth -->
+<!-- auth -->
+
+- Anyone can create an account, and every question costs API credits. To limit who can sign up, see [Better Auth's options](https://www.better-auth.com/docs/authentication/email-password) (for example `disableSignUp`) in `lib/auth-options.ts`.
+- Set `BETTER_AUTH_URL` to your site's address, and keep `BETTER_AUTH_SECRET` secret: changing it signs everyone out.
+- Questions are limited to 60 per minute per server (`limits` in `lib/rag.ts`).
+
+<!-- /auth -->
 
 On Vercel, add the variables from `.env.local` in **Project Settings > Environment Variables**.
 
 ## What's next
 
-Ragline is young and moving fast. Planned next: better-ranked sources (reranking), answer-quality checks, Word and HTML files, and in this app, login with one knowledge base per user and chat history saved in your database. See the [roadmap](https://github.com/fraesmekni/ragline#whats-next), and [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
+Ragline is young and moving fast. Planned next: a documentation site, more databases and more file types. See the [roadmap](https://github.com/fraesmekni/ragline#whats-next), and [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.

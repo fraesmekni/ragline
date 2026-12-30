@@ -1,8 +1,8 @@
 import {
   describeError,
-  getRag,
   hybrid,
   missingEnv,
+  ragFor,
   readOnly,
   rerank,
   setup,
@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function GET(): Promise<Response> {
   const base = { missing: missingEnv(), setup, hybrid, rerank, readOnly };
   try {
-    await getRag();
+    await ragFor();
     return Response.json({ ...base, ready: true } satisfies Status);
   } catch (err) {
     return Response.json({

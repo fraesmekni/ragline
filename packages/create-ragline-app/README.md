@@ -17,6 +17,12 @@ npx create-ragline-app@latest
 - **A setup screen** that tells you which keys are missing, instead of an error.
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
 
+## How it works
+
+1. Run the command, pick an AI model and a database with the arrow keys.
+2. Add your keys to `.env.local` (the app shows which ones are missing), then `npm run dev`.
+3. Drop your PDFs, Markdown or text files in the sidebar and ask questions. Every answer links to the passages it comes from.
+
 ## Choices
 
 | AI model                  | Needs                                                     |
@@ -46,6 +52,26 @@ npx create-ragline-app my-app --model ollama --store postgres
 | `--yes`, `-y`  | Use defaults (OpenAI, in memory) for anything not given |
 
 Works with npm, pnpm (`pnpm create ragline-app`), yarn and bun. Requires Node 20+ (22+ for Gemini).
+
+## Limitations
+
+- **Files:** PDF, Markdown and text only, no scanned PDFs (no OCR). Up to 20 MB per file, and 4.5 MB per upload on Vercel.
+- **MongoDB Atlas free cluster (M0):** it allows 3 search indexes in total, and hybrid search uses 2 per app. One app with hybrid search fits on a free cluster; set `RAGLINE_HYBRID=false` to fit up to three, or use a paid cluster.
+- **Keyword search** is set up for English. Other languages need one setting in `lib/rag.ts`. Search by meaning works in any language.
+- **Chat history** is saved in the browser, so it doesn't follow users across devices.
+- **Ollama** runs locally: it can't be deployed to Vercel or other serverless hosts.
+- **In-memory** storage resets on restart: use PostgreSQL or MongoDB for anything real.
+
+The generated README lists every limit and how to work around it.
+
+## What's next
+
+- Login, with one knowledge base per user
+- Chat history saved in your database, so it follows users across devices
+- Better-ranked sources (reranking) and answer-quality checks
+- Word and HTML files
+
+[Open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
 
 ## Before you deploy
 

@@ -36,7 +36,7 @@ That's it. Ragline creates the Atlas Vector Search index for you, reads PDF, Wor
 npx create-ragline-app@latest
 ```
 
-One command creates a Next.js chat app: streamed answers with clickable citations, drag-and-drop upload of PDF, Markdown and text files, hybrid search, light and dark themes. Pick OpenAI, Claude, Gemini or free local models, and PostgreSQL, MongoDB Atlas or in memory. See [create-ragline-app](packages/create-ragline-app).
+One command creates a Next.js chat app: streamed answers with clickable citations, drag-and-drop upload of PDF, Word, HTML, CSV, Markdown and text files, hybrid search, light and dark themes. Pick OpenAI, Claude, Gemini or free local models, and PostgreSQL, MongoDB Atlas or in memory. Add `--auth` for login: each user gets private documents and a chat history saved in your database. See [create-ragline-app](packages/create-ragline-app).
 
 ![A Ragline app answering from uploaded documents, with numbered sources](docs/create-ragline-app/light.png)
 
@@ -555,11 +555,10 @@ Full API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.i
 Planned, roughly in this order. Plans can change: [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need, or to vote on an existing one.
 
 - **Observability:** the cost, speed and sources of every question.
-- **create-ragline-app:** login with one knowledge base per user, and chat history saved in your database.
 - **A docs site** with guides and recipes.
 - **More file types:** Excel (.xlsx), PowerPoint (.pptx) and scanned PDFs (OCR).
 
-Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), and [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text).
+Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text), and login with private documents and chat history in [create-ragline-app](packages/create-ragline-app).
 
 ## Development
 

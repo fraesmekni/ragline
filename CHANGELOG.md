@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `create-ragline-app` 0.3.0: optional login (`--auth`, or the new "Add login?" question),
+  with PostgreSQL or MongoDB. Email and password sign-in with Better Auth, plus Google and
+  GitHub when their keys are set. Each user has private documents (Ragline's `tenantId`) and
+  chats saved in the database. With a Resend key, new accounts confirm their email, "Forgot
+  password?" works, and sign-up doesn't reveal which emails have an account.
+  `ALLOWED_EMAILS` chooses who can sign up. Apps without login are unchanged.
+- `create-ragline-app`: `RAGLINE_ADMIN_PASSWORD` for apps without login. Visitors can ask
+  questions, and only someone who unlocked with the password can add and delete documents.
+
+### Security
+
+- `create-ragline-app`: sign-in is limited per IP address (stored in the database) and per
+  email, so faked IP addresses don't help guess passwords. Browsers that signed in before
+  can't be locked out by a stranger. Request bodies are read only after the session and
+  size checks. New `Strict-Transport-Security` and `Content-Security-Policy` headers.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

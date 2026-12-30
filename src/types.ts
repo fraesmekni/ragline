@@ -99,6 +99,11 @@ export interface DocumentInfo {
 /** Loads documents from a file or folder path. */
 export interface Loader {
   load(path: string): Promise<LoadResult>;
+  /**
+   * Parses one file already in memory, e.g. an upload. `filename` picks the
+   * parser by its extension. Optional: without it, `ingest({ bytes })` throws.
+   */
+  loadBytes?(bytes: Uint8Array, filename: string, docId: string): Promise<LoadedDoc>;
 }
 
 /** Splits document text into chunks. */

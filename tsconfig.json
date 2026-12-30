@@ -10,7 +10,9 @@
     "skipLibCheck": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "outDir": "dist"
+    "outDir": "dist",
+    // Tests import the app generator, which is plain JavaScript.
+    "allowJs": true
   },
   "include": ["src", "test"]
 }

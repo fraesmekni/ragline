@@ -30,7 +30,17 @@ console.log(answer.sources); // the chunks it used, for citations
 
 That's it. Ragline creates the Atlas Vector Search index for you, reads Markdown and PDF files (with page numbers for citations), streams answers, and keeps costs in check by default.
 
-**Try it in 5 minutes:** [chat with your MongoDB data](examples/chat-with-mongodb), a complete Express app with streamed answers and citations.
+## Start with a full app
+
+```bash
+npx create-ragline-app@latest
+```
+
+One command creates a Next.js chat app: streamed answers with clickable citations, drag-and-drop upload of PDF, Markdown and text files, hybrid search, light and dark themes. Pick OpenAI, Claude, Gemini or free local models, and PostgreSQL, MongoDB Atlas or in memory. See [create-ragline-app](packages/create-ragline-app).
+
+![A Ragline app answering from uploaded documents, with numbered sources](docs/create-ragline-app/light.png)
+
+Prefer Express? See [chat with your MongoDB data](examples/chat-with-mongodb).
 
 ## Install
 
@@ -102,6 +112,14 @@ Every stage is an interface with a default, so you can swap any part.
 ```ts
 const result = await rag.ingest("./docs");
 // { documents: 42, chunks: 380, skipped: [{ docId: "docs/scan.pdf", reason: "no extractable text (scanned PDF? OCR is not supported)" }] }
+```
+
+Files that are not on disk, such as uploads, S3 objects or email attachments, are ingested from memory. The extension of `filename` picks the parser, and PDFs keep their page numbers:
+
+```ts
+// e.g. in a route handler that receives a form upload
+const file = form.get("file") as File;
+await rag.ingest({ bytes: await file.arrayBuffer(), filename: file.name });
 ```
 
 Need another format? Add a parser:

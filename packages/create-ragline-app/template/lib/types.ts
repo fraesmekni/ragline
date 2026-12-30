@@ -28,6 +28,12 @@ export interface Status {
   hybrid: boolean;
   rerank: boolean;
   readOnly: boolean;
+  /** Without login: an admin password protects upload and delete. */
+  admin: boolean;
+  /** Whether this visitor may add and delete documents. */
+  canManage: boolean;
+  /** An admin password would let this visitor add and delete documents. */
+  locked: boolean;
 }
 
 /** One line of the /api/chat stream (newline-delimited JSON). */

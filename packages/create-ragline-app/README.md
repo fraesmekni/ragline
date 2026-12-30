@@ -15,6 +15,7 @@ npx create-ragline-app@latest
 - **Hybrid search:** keyword search next to vector search, so product codes and names are found too.
 - **Optional reranking** (`RAGLINE_RERANK=true`): the sources are re-scored before answering, with Cohere or your own chat model.
 - **Sample documents**, so the app answers questions the first time you open it.
+- **Optional login** (`--auth`, with PostgreSQL or MongoDB): email and password, Google and GitHub buttons when their keys are set, private documents per user, chats saved in your database. Add a [Resend](https://resend.com) key to confirm emails and reset passwords.
 - **A setup screen** that tells you which keys are missing, instead of an error.
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
 
@@ -45,12 +46,13 @@ npx create-ragline-app@latest
 npx create-ragline-app my-app --model ollama --store postgres
 ```
 
-| Option         | Values                                                  |
-| -------------- | ------------------------------------------------------- |
-| `--model`      | `openai`, `anthropic`, `google`, `ollama`               |
-| `--store`      | `memory`, `postgres`, `mongodb`                         |
-| `--no-install` | Don't install dependencies                              |
-| `--yes`, `-y`  | Use defaults (OpenAI, in memory) for anything not given |
+| Option         | Values                                                            |
+| -------------- | ----------------------------------------------------------------- |
+| `--model`      | `openai`, `anthropic`, `google`, `ollama`                         |
+| `--store`      | `memory`, `postgres`, `mongodb`                                   |
+| `--auth`       | Add login (PostgreSQL or MongoDB). `--no-auth`: no login          |
+| `--no-install` | Don't install dependencies                                        |
+| `--yes`, `-y`  | Use defaults (OpenAI, in memory, no login) for anything not given |
 
 Works with npm, pnpm (`pnpm create ragline-app`), yarn and bun. Requires Node 20+ (22+ for Gemini).
 
@@ -59,7 +61,7 @@ Works with npm, pnpm (`pnpm create ragline-app`), yarn and bun. Requires Node 20
 - **Files:** PDF, Word (.docx), HTML, CSV, Markdown and text. No scanned PDFs (no OCR), old .doc files or .xlsx. Up to 20 MB per file, and 4.5 MB per upload on Vercel.
 - **MongoDB Atlas free cluster (M0):** it allows 3 search indexes in total, and hybrid search uses 2 per app. One app with hybrid search fits on a free cluster; set `RAGLINE_HYBRID=false` to fit up to three, or use a paid cluster.
 - **Keyword search** is set up for English. Other languages need one setting in `lib/rag.ts`. Search by meaning works in any language.
-- **Chat history** is saved in the browser, so it doesn't follow users across devices.
+- **Chat history** is saved in the browser without login, so it doesn't follow users across devices. With login, it's saved in your database.
 - **Ollama** runs locally: it can't be deployed to Vercel or other serverless hosts.
 - **In-memory** storage resets on restart: use PostgreSQL or MongoDB for anything real.
 
@@ -67,14 +69,12 @@ The generated README lists every limit and how to work around it.
 
 ## What's next
 
-- Login, with one knowledge base per user
-- Chat history saved in your database, so it follows users across devices
 - Answer-quality checks in the app, built on Ragline's evaluations
 
 [Open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
 
 ## Before you deploy
 
-The generated app has no login. Set `RAGLINE_READ_ONLY=true` for a public demo, or add authentication before real users get access. The generated README explains how.
+Without `--auth`, the generated app has no login: set `RAGLINE_ADMIN_PASSWORD` so visitors can ask questions but only you can add and delete documents, or `RAGLINE_READ_ONLY=true` for a demo. With `--auth`, set up emails and `ALLOWED_EMAILS` to choose who can sign up. The generated README explains how.
 
 Built on [Ragline](https://github.com/fraesmekni/ragline), the TypeScript RAG library for Node.js. MIT licensed.

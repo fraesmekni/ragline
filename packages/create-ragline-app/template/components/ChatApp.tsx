@@ -203,6 +203,22 @@ export function ChatApp() {
         onClose={() => setDrawer(false)}
         theme={theme ?? "system"}
         onTheme={changeTheme}
+        onUnlock={async (password) => {
+          const res = await fetch("/api/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password }),
+          });
+          if (!res.ok) {
+            const body = (await res.json().catch(() => ({}))) as { error?: string };
+            return body.error ?? "That didn't work. Try again.";
+          }
+          await loadStatus();
+          return undefined;
+        }}
+        onLock={() =>
+          void fetch("/api/admin", { method: "DELETE" }).then(() => loadStatus())
+        }
       />
       <div className="scrim" onClick={() => setDrawer(false)} aria-hidden="true" />
 

@@ -14,6 +14,7 @@ import {
   envFiles,
   packageJson,
   ragFile,
+  readmeFor,
   requiredEnv,
   setupSteps,
   toTitle,
@@ -68,6 +69,12 @@ describe("create-ragline-app generator", () => {
       }
     }
     // Thresholds only where they were tuned, batching only for local models.
+    // One store per server, shared by every user's pipeline.
+    expect(ragFile("openai", "postgres")).toContain(
+      "export function buildRag(tenantId?: string)",
+    );
+    expect(ragFile("openai", "postgres")).toContain("store: (store ??= ");
+    expect(ragFile("openai", "postgres")).toMatch(/^\s+tenantId,$/m);
     expect(ragFile("openai", "memory")).toContain("minScore: 0.72");
     expect(ragFile("google", "memory")).not.toContain("minScore");
     expect(ragFile("ollama", "memory")).toContain("embedBatchSize: 8");
@@ -87,6 +94,17 @@ describe("create-ragline-app generator", () => {
     expect(setupSteps("openai", "postgres")).toEqual([
       "Add OPENAI_API_KEY, DATABASE_URL to .env.local",
     ]);
+    expect(requiredEnv("openai", "mongodb", true)).toEqual([
+      "OPENAI_API_KEY",
+      "MONGODB_URI",
+      "BETTER_AUTH_SECRET",
+    ]);
+    // The secret is generated, so it isn't a step.
+    expect(setupSteps("openai", "postgres", true)).toEqual([
+      "Add OPENAI_API_KEY, DATABASE_URL to .env.local",
+      "Open the app and create the first account",
+    ]);
+    expect(() => ragFile("openai", "memory", true)).toThrow(/needs a database/);
   });
 
   it("writes package.json with exact versions and only the drivers needed", () => {
@@ -113,6 +131,12 @@ describe("create-ragline-app generator", () => {
     expect(plain.dependencies["@faresmekni/ragline"]).toBe("file:../ragline.tgz");
     expect(JSON.parse(packageJson("shop", "google", "memory")).engines.node).toBe(">=22");
     for (const v of Object.values(VERSIONS)) expect(v).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.dependencies["better-auth"]).toBeUndefined();
+    const withLogin = JSON.parse(
+      packageJson("shop", "openai", "mongodb", undefined, true),
+    );
+    expect(withLogin.dependencies["better-auth"]).toBe(VERSIONS["better-auth"]);
+    expect(withLogin.dependencies.mongodb).toBe(VERSIONS.mongodb);
   });
 
   it("documents every key in the env files, with empty values", () => {
@@ -123,6 +147,26 @@ describe("create-ragline-app generator", () => {
     }
     expect(envFiles("ollama", "memory").example).toContain("OLLAMA_HOST");
     expect(envFiles("openai", "memory").example).toContain("# RAGLINE_RERANK=true");
+    expect(example).not.toContain("BETTER_AUTH");
+  });
+
+  it("fills the session secret in .env.local only", () => {
+    const { example, local } = envFiles("openai", "postgres", true, "c2VjcmV0");
+    expect(example).toMatch(/^BETTER_AUTH_SECRET=$/m);
+    expect(local).toMatch(/^BETTER_AUTH_SECRET=c2VjcmV0$/m);
+    expect(example).toContain("# GOOGLE_CLIENT_ID=");
+    expect(example).toContain("# GITHUB_CLIENT_SECRET=");
+    expect(example).toContain("# ALLOWED_EMAILS=");
+    expect(example).toContain("# RESEND_API_KEY=");
+    expect(example).not.toContain("RAGLINE_ADMIN_PASSWORD");
+    expect(envFiles("openai", "postgres").example).toContain("# RAGLINE_ADMIN_PASSWORD=");
+  });
+
+  it("keeps the README blocks for the setup", () => {
+    const text =
+      "a\n<!-- auth -->\nlogin\n<!-- /auth -->\n<!-- no-auth -->\nopen\n<!-- /no-auth -->\nb\n";
+    expect(readmeFor(text, true)).toBe("a\nlogin\nb\n");
+    expect(readmeFor(text, false)).toBe("a\nopen\nb\n");
   });
 });
 
@@ -166,6 +210,66 @@ describe("createApp", () => {
     expect(readme).toContain("1. Add OPENAI_API_KEY, DATABASE_URL to .env.local");
     expect(readme).not.toMatch(/\{\{\w+\}\}/);
     expect(await readFile(join(app, "lib/brand.ts"), "utf8")).toContain('"Help Center"');
+    expect(readme).not.toContain("<!--");
+    expect(readme).toContain("sample documents");
+    expect(readme).not.toContain("BETTER_AUTH_URL");
+    expect(await readFile(join(app, "lib/user.ts"), "utf8")).toContain(
+      "authEnabled = false",
+    );
+    expect(existsSync(join(app, "app/login"))).toBe(false);
+  });
+
+  for (const store of ["postgres", "mongodb"]) {
+    it(`adds login with ${store}`, async () => {
+      const app = join(dir, `with-login-${store}`);
+      await createApp({
+        dir: app,
+        name: "with-login",
+        model: "openai",
+        store,
+        auth: true,
+      });
+      for (const file of [
+        "lib/auth.ts",
+        "lib/auth-options.ts",
+        "lib/auth-client.ts",
+        "lib/chats.ts",
+        "lib/db.ts",
+        "app/login/page.tsx",
+        "app/api/auth/[...all]/route.ts",
+        "app/api/chats/route.ts",
+        "app/api/chats/[id]/route.ts",
+        "components/LoginForm.tsx",
+      ]) {
+        expect(existsSync(join(app, file)), file).toBe(true);
+      }
+      expect(existsSync(join(app, "docs"))).toBe(false);
+      expect(await readFile(join(app, "lib/user.ts"), "utf8")).toContain(
+        "authEnabled = true",
+      );
+      const auth = await readFile(join(app, "lib/auth.ts"), "utf8");
+      expect(auth).toContain(store === "mongodb" ? "mongodbAdapter" : "getPool()");
+      const local = await readFile(join(app, ".env.local"), "utf8");
+      expect(local).toMatch(/^BETTER_AUTH_SECRET=[A-Za-z0-9+/]{43}=$/m);
+      const readme = await readFile(join(app, "README.md"), "utf8");
+      expect(readme).not.toContain("<!--");
+      expect(readme).not.toContain("sample documents");
+      expect(readme).toContain("BETTER_AUTH_URL");
+      const pkg = JSON.parse(await readFile(join(app, "package.json"), "utf8"));
+      expect(pkg.dependencies["better-auth"]).toBe(VERSIONS["better-auth"]);
+    });
+  }
+
+  it("refuses login without a database", async () => {
+    await expect(
+      createApp({
+        dir: join(dir, "nope"),
+        name: "nope",
+        model: "openai",
+        store: "memory",
+        auth: true,
+      }),
+    ).rejects.toThrow(/needs a database/);
   });
 
   it("refuses a folder that already has files, and bad names", async () => {
@@ -203,6 +307,10 @@ describe("create-ragline-app arguments", () => {
     expect(() => parseArgs(["--model", "gpt"])).toThrow(/Unknown model/);
     expect(() => parseArgs(["--store", "redis"])).toThrow(/Unknown store/);
     expect(() => parseArgs(["--force"])).toThrow(/Unknown option/);
+    expect(parseArgs(["--store", "mongodb", "--auth"]).auth).toBe(true);
+    expect(parseArgs(["--no-auth"]).auth).toBe(false);
+    expect(parseArgs([]).auth).toBeUndefined();
+    expect(() => parseArgs(["--store", "memory", "--auth"])).toThrow(/needs a database/);
     expect(() => parseArgs(["a", "b"])).toThrow(/Unexpected argument/);
   });
 

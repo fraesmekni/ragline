@@ -1,99 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatEvent, Source } from "@/lib/types";
+import type { ChatEvent } from "@/lib/types";
+import { type Conversation, type Message, newId, titleFor } from "./chatData";
+import { chatStore } from "./chatStore";
 
-export interface Message {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  sources?: Source[];
-  /** searching: waiting for sources; streaming: writing the answer. */
-  status?: "searching" | "streaming" | "done" | "stopped" | "error";
-  error?: string;
-}
-
-export interface Conversation {
-  id: string;
-  /** The first question, shortened. */
-  title: string;
-  createdAt: number;
-  updatedAt: number;
-  messages: Message[];
-}
-
-/** Chats are saved in this browser only: nothing is stored on the server. */
-const STORAGE_KEY = "ragline-chats";
-const ACTIVE_KEY = "ragline-active-chat";
-/** The single conversation saved by earlier versions of the app. */
-const OLD_KEY = "ragline-chat";
-const MAX_CHATS = 50;
-const MAX_MESSAGES = 100;
-
-const newId = () => Math.random().toString(36).slice(2, 10);
-
-function titleFor(question: string): string {
-  const line = question.replace(/\s+/g, " ").trim();
-  return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line;
-}
-
-/** An answer cut off by a reload can't resume: show it as stopped. */
-const settle = (messages: Message[]) =>
-  messages.map((m) =>
-    m.status === "searching" || m.status === "streaming"
-      ? { ...m, status: "stopped" as const }
-      : m,
-  );
-
-function loadConversations(): Conversation[] {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]") as Conversation[];
-    const chats = Array.isArray(saved)
-      ? saved
-          .filter((c) => c && typeof c.id === "string" && Array.isArray(c.messages))
-          .map((c) => ({ ...c, messages: settle(c.messages) }))
-      : [];
-
-    // Bring over the conversation saved by earlier versions.
-    const old = JSON.parse(localStorage.getItem(OLD_KEY) ?? "[]") as Message[];
-    localStorage.removeItem(OLD_KEY);
-    const first = Array.isArray(old) ? old.find((m) => m.role === "user") : undefined;
-    if (first) {
-      const now = Date.now();
-      chats.unshift({
-        id: newId(),
-        title: titleFor(first.content),
-        createdAt: now,
-        updatedAt: now,
-        messages: settle(old),
-      });
-    }
-    return chats;
-  } catch {
-    // A broken entry: start fresh.
-    return [];
-  }
-}
-
-function saveConversations(chats: Conversation[]) {
-  const trimmed = [...chats]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_CHATS)
-    .map((c) => ({ ...c, messages: c.messages.slice(-MAX_MESSAGES) }));
-  // When the browser's storage is full, keep the most recent chats.
-  for (
-    let keep = trimmed.length;
-    keep >= 0;
-    keep = keep === 0 ? -1 : Math.floor(keep / 2)
-  ) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed.slice(0, keep)));
-      return;
-    } catch {
-      // Full: try again with fewer chats.
-    }
-  }
-}
+export type { Conversation, Message } from "./chatData";
 
 /** The saved chats, the open one, its streaming state, and the actions on them. */
 export function useChat() {
@@ -103,25 +15,47 @@ export function useChat() {
   /** The chats writing an answer right now. */
   const [streaming, setStreaming] = useState<string[]>([]);
   const controllers = useRef(new Map<string, AbortController>());
-  const loaded = useRef(false);
+  const [loaded, setLoaded] = useState(false);
+  /** The chats as last saved, to send only what changed. */
+  const saved = useRef(new Map<string, Conversation>());
+  const saving = useRef(Promise.resolve());
 
   useEffect(() => {
-    const chats = loadConversations();
-    setConversations(chats);
-    const last = localStorage.getItem(ACTIVE_KEY);
-    if (last && chats.some((c) => c.id === last)) setActiveId(last);
-    loaded.current = true;
+    let cancelled = false;
+    chatStore
+      .load()
+      .then(({ chats, activeId: last }) => {
+        if (cancelled) return;
+        saved.current = new Map(chats.map((c) => [c.id, c]));
+        setConversations(chats);
+        setActiveId(last);
+      })
+      .catch((err: unknown) => console.error("Could not load the chats:", err))
+      .finally(() => !cancelled && setLoaded(true));
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Save once answers are complete, not on every streamed word.
   useEffect(() => {
-    if (loaded.current && streaming.length === 0) saveConversations(conversations);
-  }, [conversations, streaming]);
+    if (!loaded || streaming.length > 0) return;
+    const changed = conversations.filter((c) => saved.current.get(c.id) !== c);
+    const ids = new Set(conversations.map((c) => c.id));
+    const deleted = [...saved.current.keys()].filter((id) => !ids.has(id));
+    if (changed.length === 0 && deleted.length === 0) return;
+    const snapshot = new Map(conversations.map((c) => [c.id, c]));
+    // One save at a time, in order. A failed save is tried again with the next change.
+    saving.current = saving.current
+      .then(() => chatStore.save(conversations, changed, deleted))
+      .then(() => {
+        saved.current = snapshot;
+      })
+      .catch((err: unknown) => console.error("Could not save the chats:", err));
+  }, [conversations, streaming, loaded]);
   useEffect(() => {
-    if (!loaded.current) return;
-    if (activeId) localStorage.setItem(ACTIVE_KEY, activeId);
-    else localStorage.removeItem(ACTIVE_KEY);
-  }, [activeId]);
+    if (loaded) chatStore.setActive(activeId);
+  }, [activeId, loaded]);
 
   const active = conversations.find((c) => c.id === activeId);
   const messages = active?.messages ?? [];

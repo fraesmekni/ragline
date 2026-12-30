@@ -1,5 +1,5 @@
 import type { SearchResult } from "@faresmekni/ragline";
-import { describeError, errorResponse, getRag, UserError } from "@/lib/server";
+import { checkSize, describeError, errorResponse, ragFor, UserError } from "@/lib/server";
 import type { ChatEvent, Source } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -45,13 +45,14 @@ function readHistory(value: unknown) {
 export async function POST(request: Request): Promise<Response> {
   let answer;
   try {
+    const rag = await ragFor(); // with login: signed in before anything is read
+    checkSize(request, 1024 * 1024);
     const body = (await request.json().catch(() => null)) as {
       question?: unknown;
       history?: unknown;
     } | null;
     const question = typeof body?.question === "string" ? body.question.trim() : "";
     if (!question) throw new UserError("Ask a question.");
-    const rag = await getRag();
     answer = await rag.query(question, {
       stream: true,
       history: readHistory(body?.history),

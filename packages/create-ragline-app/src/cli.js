@@ -22,12 +22,16 @@ Options:
   --model <name>   ${Object.keys(MODELS).join(" | ")}
   --store <name>   ${Object.keys(STORES).join(" | ")}
   --no-install     don't install dependencies
-  --yes, -y        use defaults for anything not given (openai, memory)
+  --auth           add login: accounts, private documents, chats in the database
+                   (PostgreSQL or MongoDB only)
+  --no-auth        no login
+  --yes, -y        use defaults for anything not given (openai, memory, no login)
   --help, -h       show this help
 `;
 
 /** Parses arguments: a project name and --flags. */
 export function parseArgs(argv) {
+  /** @type {{ name?: string, model?: string, store?: string, auth?: boolean, install: boolean, yes: boolean, help: boolean }} */
   const opts = { install: true, yes: false, help: false };
   const rest = [...argv];
   while (rest.length > 0) {
@@ -35,6 +39,8 @@ export function parseArgs(argv) {
     if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--yes" || arg === "-y") opts.yes = true;
     else if (arg === "--no-install") opts.install = false;
+    else if (arg === "--auth") opts.auth = true;
+    else if (arg === "--no-auth") opts.auth = false;
     else if (arg === "--model" || arg === "--store") {
       const value = rest.shift();
       if (!value || value.startsWith("-")) throw new Error(`${arg} needs a value.`);
@@ -56,6 +62,9 @@ export function parseArgs(argv) {
     throw new Error(
       `Unknown store "${opts.store}". Choose: ${Object.keys(STORES).join(", ")}.`,
     );
+  }
+  if (opts.auth && opts.store === "memory") {
+    throw new Error("--auth needs a database: use --store postgres or --store mongodb.");
   }
   return opts;
 }
@@ -168,16 +177,44 @@ export async function main(argv) {
     opts.store ??
     (opts.yes ? "memory" : await select("Where to store your documents?", menu(STORES)));
 
+  const auth =
+    store === "memory"
+      ? false
+      : (opts.auth ??
+        (opts.yes
+          ? false
+          : await select("Add login?", [
+              {
+                value: false,
+                label: "No",
+                hint: "one shared knowledge base, chats in the browser",
+              },
+              {
+                value: true,
+                label: "Yes",
+                hint: "accounts, private documents per user, chats saved in the database",
+              },
+            ])));
+  if (opts.auth && store === "memory") {
+    throw new Error("Login needs a database: choose PostgreSQL or MongoDB.");
+  }
+
   const dir = resolve(name);
   await createApp({
     dir,
     name,
     model,
     store,
+    auth,
     raglineSpec: process.env.CREATE_RAGLINE_APP_RAGLINE,
   });
+  const summary = [
+    MODELS[model].display,
+    STORES[store].display,
+    ...(auth ? ["login"] : []),
+  ];
   process.stdout.write(
-    `\n${green("✔")} Created ${bold(name)} ${dim(`(${MODELS[model].display} · ${STORES[store].display})`)}\n`,
+    `\n${green("✔")} Created ${bold(name)} ${dim(`(${summary.join(" · ")})`)}\n`,
   );
 
   const pm = detectPackageManager();
@@ -195,7 +232,7 @@ export async function main(argv) {
   const steps = [`cd ${relative(process.cwd(), dir) || "."}`];
   if (!installed) steps.push(`${pm} install`);
   steps.push(
-    ...setupSteps(model, store),
+    ...setupSteps(model, store, auth),
     `${runDev}   ${dim("→ http://localhost:3000")}`,
   );
   process.stdout.write(

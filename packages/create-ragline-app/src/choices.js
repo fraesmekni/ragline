@@ -18,6 +18,8 @@ export const VERSIONS = {
   "@types/node": "22.20.8",
   "@types/react": "19.3.4",
   "@types/react-dom": "19.3.0",
+  "@types/pg": "8.23.1",
+  "better-auth": "1.7.32",
 };
 
 /**
@@ -145,6 +147,8 @@ export const STORES = {
 /** Where to find each key, shown in .env.example. */
 /** @type {Record<string, string>} */
 export const ENV_HELP = {
+  BETTER_AUTH_SECRET:
+    "Signs login sessions. Generated for you: keep it secret, and set BETTER_AUTH_URL to your site's address in production.",
   OPENAI_API_KEY: "https://platform.openai.com/api-keys",
   ANTHROPIC_API_KEY: "https://console.anthropic.com/settings/keys",
   GOOGLE_GENERATIVE_AI_API_KEY: "https://aistudio.google.com/apikey",

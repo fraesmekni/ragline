@@ -83,6 +83,12 @@ export const authOptions = {
         }
       : {}),
   },
+  // In development, the app also works at http://127.0.0.1 and on any port.
+  // In production, only your site's address (BETTER_AUTH_URL) is trusted.
+  trustedOrigins:
+    process.env.NODE_ENV === "production"
+      ? []
+      : ["http://localhost:*", "http://127.0.0.1:*"],
   // Own table names, so they never clash with tables already in your database.
   user: { modelName: "auth_user" },
   session: { modelName: "auth_session" },

@@ -46,6 +46,12 @@ describe("buildMessages", () => {
     expect(user.content).toContain('<source id="2" document="x.md">');
   });
 
+  it("adds the CSV row number when the chunk has one", () => {
+    const row = { ...source("text", "products.csv"), metadata: { row: 12, rows: 40 } };
+    const [, user] = buildMessages("q", [row]);
+    expect(user.content).toContain('<source id="1" document="products.csv" row="12">');
+  });
+
   it("says when nothing was found", () => {
     const [, user] = buildMessages("q", []);
     expect(user.content).toContain("(no documents found)");

@@ -31,10 +31,19 @@ function escapeAttribute(value: string): string {
   );
 }
 
-/** ` page="4"` when the chunk comes from a known page, so the LLM can cite it. */
-function pageAttribute(s: SearchResult): string {
-  const page = s.metadata?.page;
-  return typeof page === "number" && Number.isInteger(page) ? ` page="${page}"` : "";
+/**
+ * ` page="4"` or ` row="12"` when the chunk comes from a known PDF page or
+ * CSV row, so the LLM can cite it.
+ */
+function locationAttributes(s: SearchResult): string {
+  return ["page", "row"]
+    .map((key) => {
+      const value = s.metadata?.[key];
+      return typeof value === "number" && Number.isInteger(value)
+        ? ` ${key}="${value}"`
+        : "";
+    })
+    .join("");
 }
 
 /**
@@ -49,7 +58,7 @@ export function buildMessages(
   const context = sources
     .map(
       (s, i) =>
-        `<source id="${i + 1}" document="${escapeAttribute(s.docId)}"${pageAttribute(s)}>\n` +
+        `<source id="${i + 1}" document="${escapeAttribute(s.docId)}"${locationAttributes(s)}>\n` +
         `${neutralizeTags(s.text)}\n</source>`,
     )
     .join("\n");

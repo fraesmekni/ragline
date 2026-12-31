@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { resolve, relative } from "node:path";
 import { createInterface, emitKeypressEvents } from "node:readline";
 import { MODELS, STORES } from "./choices.js";
-import { createApp, setupSteps, validateName } from "./generate.js";
+import { afterStartSteps, createApp, setupSteps, validateName } from "./generate.js";
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code) => (text) => (color ? `\x1b[${code}m${text}\x1b[0m` : text);
@@ -234,6 +234,7 @@ export async function main(argv) {
   steps.push(
     ...setupSteps(model, store, auth),
     `${runDev}   ${dim("→ http://localhost:3000")}`,
+    ...afterStartSteps(auth),
   );
   process.stdout.write(
     `\n${bold("Next steps:")}\n${steps.map((s, i) => `  ${dim(`${i + 1}.`)} ${s}`).join("\n")}\n`,

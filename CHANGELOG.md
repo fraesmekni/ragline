@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `create-ragline-app` 0.3.1: with login, "Open the app and create the first account" now
+  comes after `npm run dev` in the next steps. The generated README links to the docs site
+  and the Learn RAG course.
+
 ### Added
 
 - `create-ragline-app` 0.3.0: optional login (`--auth`, or the new "Add login?" question),

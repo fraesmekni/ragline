@@ -97,7 +97,7 @@ export function ragFile(model, store, auth = false) {
   return [
     "// Your AI model and your database. This is the only file that knows about them:",
     "// change them here, and the rest of the app keeps working.",
-    "// Docs: https://github.com/fraesmekni/ragline#readme",
+    "// Docs: https://fraesmekni.github.io/ragline/",
     'import { createRAG, type LLM, type VectorStore } from "@faresmekni/ragline";',
     ...[
       ...m.imports,
@@ -240,7 +240,7 @@ export function envFiles(model, store, auth = false, secret) {
   return { example, local };
 }
 
-/** Next steps, as shown at the end of the CLI and in the generated README. */
+/** Steps before starting the app, as shown at the end of the CLI and in the README. */
 export function setupSteps(model, store, auth = false) {
   const steps = [];
   // The session secret is already filled in.
@@ -248,8 +248,12 @@ export function setupSteps(model, store, auth = false) {
   if (env.length > 0) steps.push(`Add ${env.join(", ")} to .env.local`);
   if (model === "ollama")
     steps.push("Pull the models: ollama pull llama3.2 && ollama pull nomic-embed-text");
-  if (auth) steps.push("Open the app and create the first account");
   return steps;
+}
+
+/** Steps once the app is running. */
+export function afterStartSteps(auth = false) {
+  return auth ? ["Open the app and create the first account"] : [];
 }
 
 /** Keeps the README blocks for this setup: <!-- auth --> or <!-- no-auth -->. */
@@ -304,7 +308,11 @@ export async function createApp({ dir, name, model, store, auth = false, ragline
     .replaceAll("{{store}}", STORES[store].display)
     .replaceAll(
       "{{steps}}",
-      [...steps, "Run `npm run dev` and open http://localhost:3000"]
+      [
+        ...steps,
+        "Run `npm run dev` and open http://localhost:3000",
+        ...afterStartSteps(auth),
+      ]
         .map((s, i) => `${i + 1}. ${s}`)
         .join("\n"),
     );

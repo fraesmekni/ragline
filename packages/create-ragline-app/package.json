@@ -1,6 +1,6 @@
 {
   "name": "create-ragline-app",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Create a \"chat with your documents\" app with Next.js and Ragline in one command: Postgres, MongoDB or in memory, with OpenAI, Claude, Gemini or local models, and optional login with private documents and chat history.",
   "type": "module",
   "bin": {
@@ -36,6 +36,6 @@
     "url": "git+https://github.com/fraesmekni/ragline.git",
     "directory": "packages/create-ragline-app"
   },
-  "homepage": "https://github.com/fraesmekni/ragline/tree/main/packages/create-ragline-app#readme",
+  "homepage": "https://fraesmekni.github.io/ragline/app/",
   "bugs": "https://github.com/fraesmekni/ragline/issues"
 }

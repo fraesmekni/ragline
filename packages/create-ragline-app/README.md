@@ -78,3 +78,5 @@ The generated README lists every limit and how to work around it.
 Without `--auth`, the generated app has no login: set `RAGLINE_ADMIN_PASSWORD` so visitors can ask questions but only you can add and delete documents, or `RAGLINE_READ_ONLY=true` for a demo. With `--auth`, set up emails and `ALLOWED_EMAILS` to choose who can sign up. The generated README explains how.
 
 Built on [Ragline](https://github.com/fraesmekni/ragline), the TypeScript RAG library for Node.js. MIT licensed.
+
+Docs: [fraesmekni.github.io/ragline/app](https://fraesmekni.github.io/ragline/app/). New to RAG? [Learn RAG](https://fraesmekni.github.io/ragline/learn/) explains how the app finds its answers, with interactive demos.

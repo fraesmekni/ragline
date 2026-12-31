@@ -167,7 +167,7 @@ import { postgresStore } from "@faresmekni/ragline/postgres";
 store: postgresStore({ connectionString: process.env.DATABASE_URL }),
 ```
 
-Then add `DATABASE_URL` to `.env.local` and to `requiredEnv`. See the [Ragline docs](https://github.com/fraesmekni/ragline#readme) for every model and store.
+Then add `DATABASE_URL` to `.env.local` and to `requiredEnv`. See the [Ragline docs](https://fraesmekni.github.io/ragline/guide/models) for every model and store.
 
 ## Before you deploy
 
@@ -196,4 +196,6 @@ On Vercel, add the variables from `.env.local` in **Project Settings > Environme
 
 ## What's next
 
-Ragline is young and moving fast. Planned next: a documentation site, more databases and more file types. See the [roadmap](https://github.com/fraesmekni/ragline#whats-next), and [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
+Ragline is young and moving fast. Planned next: observability (the cost, speed and sources of every question) and more file types. See the [roadmap](https://github.com/fraesmekni/ragline#whats-next), and [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need.
+
+New to RAG? The [Learn RAG](https://fraesmekni.github.io/ragline/learn/) course explains how this app finds its answers, with interactive demos. The [docs](https://fraesmekni.github.io/ragline/) cover every option.

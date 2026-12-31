@@ -10,6 +10,7 @@ import {
 } from "../packages/create-ragline-app/src/cli.js";
 import { MODELS, STORES, VERSIONS } from "../packages/create-ragline-app/src/choices.js";
 import {
+  afterStartSteps,
   createApp,
   envFiles,
   packageJson,
@@ -102,8 +103,10 @@ describe("create-ragline-app generator", () => {
     // The secret is generated, so it isn't a step.
     expect(setupSteps("openai", "postgres", true)).toEqual([
       "Add OPENAI_API_KEY, DATABASE_URL to .env.local",
-      "Open the app and create the first account",
     ]);
+    // Creating the first account needs the app running, so it comes after starting it.
+    expect(afterStartSteps(true)).toEqual(["Open the app and create the first account"]);
+    expect(afterStartSteps(false)).toEqual([]);
     expect(() => ragFile("openai", "memory", true)).toThrow(/needs a database/);
   });
 
@@ -255,6 +258,9 @@ describe("createApp", () => {
       expect(readme).not.toContain("<!--");
       expect(readme).not.toContain("sample documents");
       expect(readme).toContain("BETTER_AUTH_URL");
+      expect(readme.indexOf("npm run dev")).toBeLessThan(
+        readme.indexOf("create the first account"),
+      );
       const pkg = JSON.parse(await readFile(join(app, "package.json"), "utf8"));
       expect(pkg.dependencies["better-auth"]).toBe(VERSIONS["better-auth"]);
     });

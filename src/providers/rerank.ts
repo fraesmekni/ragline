@@ -227,13 +227,16 @@ export function llmReranker(llm: LLM, opts: LLMRerankerOptions = {}): Reranker {
   }
   return {
     id: "llm",
-    async rerank(query, passages) {
+    async rerank(query, passages, options) {
       if (passages.length === 0) return [];
       // One passage per call: small models score a single passage far more
       // reliably than a list, where they lose track of which score is which.
       const scores = await mapWithConcurrency(passages, concurrency, async (passage) =>
         parseRerankScore(
-          await llm.generate(buildRerankMessages(query, passage, maxPassageLength)),
+          await llm.generate(
+            buildRerankMessages(query, passage, maxPassageLength),
+            options,
+          ),
         ),
       );
       if (scores.every((s) => s === undefined)) {

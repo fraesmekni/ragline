@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Observability: `onTrace` in `createRAG()` is called after every `query()` and `retrieve()`,
+  failed ones included, with the time of each step (rewrite, embed, search, rerank, answer,
+  first token), the sources and their scores, the tokens used and, with the new `prices`
+  option, the cost in US dollars. `formatTrace()` turns a trace into one log line. Errors
+  thrown by `onTrace` are ignored.
+- Embedders, LLMs and rerankers receive an optional `CallOptions` argument whose `onUsage`
+  reports the tokens a call used. The OpenAI, Ollama and AI SDK providers report real counts,
+  and `llmReranker` passes it on to its chat model. Custom models can ignore it: their tokens
+  are estimated.
+
 ### Changed
 
 - `create-ragline-app` 0.3.1: with login, "Open the app and create the first account" now

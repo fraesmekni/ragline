@@ -1,5 +1,5 @@
 import { RaglineError } from "../errors";
-import type { ChatMessage, Embedder, LLM } from "../types";
+import type { CallOptions, ChatMessage, Embedder, LLM } from "../types";
 import { fetchWithRetry } from "./http";
 import type { RetryOptions } from "./http";
 
@@ -33,6 +33,13 @@ export interface ChatOptions extends ProviderOptions {
   maxOutputTokens?: number;
   /** Sampling temperature. Lower is more factual. @default the provider's default */
   temperature?: number;
+  /**
+   * With `onTrace`, ask for the token usage of streamed answers
+   * (`stream_options`). Set to false for an OpenAI-compatible server that
+   * rejects it: the tokens of streams are then estimated.
+   * @default true
+   */
+  streamUsage?: boolean;
 }
 
 interface Connection {
@@ -73,6 +80,21 @@ function post(conn: Connection, path: string, body: unknown, label: string) {
   );
 }
 
+interface OpenAIUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+}
+
+function reportUsage(usage: OpenAIUsage | undefined, options?: CallOptions): void {
+  if (!options?.onUsage || typeof usage?.prompt_tokens !== "number") return;
+  options.onUsage({
+    inputTokens: usage.prompt_tokens,
+    ...(typeof usage.completion_tokens === "number"
+      ? { outputTokens: usage.completion_tokens }
+      : {}),
+  });
+}
+
 class OpenAIEmbedder implements Embedder {
   readonly id: string;
 
@@ -83,7 +105,7 @@ class OpenAIEmbedder implements Embedder {
     this.id = `openai:${model}`;
   }
 
-  async embed(texts: string[]): Promise<number[][]> {
+  async embed(texts: string[], options?: CallOptions): Promise<number[][]> {
     if (texts.length === 0) return [];
     const res = await post(
       this.conn,
@@ -93,6 +115,7 @@ class OpenAIEmbedder implements Embedder {
     );
     const json = (await res.json()) as {
       data?: { index: number; embedding: number[] }[];
+      usage?: OpenAIUsage;
     };
     if (!Array.isArray(json.data) || json.data.length !== texts.length) {
       throw new RaglineError(
@@ -100,6 +123,7 @@ class OpenAIEmbedder implements Embedder {
         "OpenAI returned an unexpected embeddings response.",
       );
     }
+    reportUsage(json.usage, options);
     // Order by index: the API does not promise to keep the input order.
     return [...json.data].sort((a, b) => a.index - b.index).map((d) => d.embedding);
   }
@@ -112,7 +136,7 @@ class OpenAIChat implements LLM {
     private readonly opts: ChatOptions,
   ) {}
 
-  private body(messages: ChatMessage[], stream: boolean) {
+  private body(messages: ChatMessage[], stream: boolean, options?: CallOptions) {
     return {
       model: this.model,
       messages,
@@ -121,25 +145,33 @@ class OpenAIChat implements LLM {
         ? {}
         : { temperature: this.opts.temperature }),
       ...(stream ? { stream: true } : {}),
+      // The last chunk then carries the usage. Only asked for when someone listens.
+      ...(stream && options?.onUsage && this.opts.streamUsage !== false
+        ? { stream_options: { include_usage: true } }
+        : {}),
     };
   }
 
-  async generate(messages: ChatMessage[]): Promise<string> {
+  async generate(messages: ChatMessage[], options?: CallOptions): Promise<string> {
     const res = await post(
       this.conn,
       "/chat/completions",
       this.body(messages, false),
       "OpenAI chat request",
     );
-    const json = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const json = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+      usage?: OpenAIUsage;
+    };
+    reportUsage(json.usage, options);
     return json.choices?.[0]?.message?.content ?? "";
   }
 
-  async *stream(messages: ChatMessage[]): AsyncIterable<string> {
+  async *stream(messages: ChatMessage[], options?: CallOptions): AsyncIterable<string> {
     const res = await post(
       this.conn,
       "/chat/completions",
-      this.body(messages, true),
+      this.body(messages, true, options),
       "OpenAI chat stream",
     );
     if (!res.body)
@@ -164,8 +196,10 @@ class OpenAIChat implements LLM {
           try {
             const json = JSON.parse(data) as {
               choices?: { delta?: { content?: string } }[];
+              usage?: OpenAIUsage | null;
             };
             delta = json.choices?.[0]?.delta?.content;
+            if (json.usage) reportUsage(json.usage, options);
           } catch {
             continue; // keep-alive or a partial line
           }

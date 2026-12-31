@@ -1,5 +1,5 @@
 import { RaglineError } from "../errors";
-import type { ChatMessage, Embedder, LLM } from "../types";
+import type { CallOptions, ChatMessage, Embedder, LLM } from "../types";
 import { fetchWithRetry } from "./http";
 import type { RetryOptions } from "./http";
 
@@ -189,7 +189,7 @@ class OllamaEmbedder implements Embedder {
     this.id = `ollama:${model}`;
   }
 
-  async embed(texts: string[]): Promise<number[][]> {
+  async embed(texts: string[], options?: CallOptions): Promise<number[][]> {
     if (texts.length === 0) return [];
     const res = await post(
       this.conn,
@@ -202,13 +202,19 @@ class OllamaEmbedder implements Embedder {
       "Ollama embeddings request",
       this.model,
     );
-    const json = (await res.json()) as { embeddings?: number[][] };
+    const json = (await res.json()) as {
+      embeddings?: number[][];
+      prompt_eval_count?: number;
+    };
     if (!Array.isArray(json.embeddings) || json.embeddings.length !== texts.length) {
       throw new RaglineError(
         "PROVIDER_ERROR",
         "Ollama returned an unexpected embeddings response. Is this an embedding model, " +
           "e.g. nomic-embed-text?",
       );
+    }
+    if (options?.onUsage && typeof json.prompt_eval_count === "number") {
+      options.onUsage({ inputTokens: json.prompt_eval_count });
     }
     return json.embeddings;
   }
@@ -218,6 +224,17 @@ interface ChatChunk {
   message?: { content?: string };
   done?: boolean;
   error?: string;
+  /** Set on the last chunk: tokens read and written. */
+  prompt_eval_count?: number;
+  eval_count?: number;
+}
+
+function reportUsage(chunk: ChatChunk, options?: CallOptions): void {
+  if (!options?.onUsage || typeof chunk.prompt_eval_count !== "number") return;
+  options.onUsage({
+    inputTokens: chunk.prompt_eval_count,
+    ...(typeof chunk.eval_count === "number" ? { outputTokens: chunk.eval_count } : {}),
+  });
 }
 
 class OllamaChat implements LLM {
@@ -245,7 +262,7 @@ class OllamaChat implements LLM {
     });
   }
 
-  async generate(messages: ChatMessage[]): Promise<string> {
+  async generate(messages: ChatMessage[], options?: CallOptions): Promise<string> {
     const res = await post(
       this.conn,
       "/api/chat",
@@ -255,10 +272,11 @@ class OllamaChat implements LLM {
     );
     const json = (await res.json()) as ChatChunk;
     if (json.error) throw new RaglineError("PROVIDER_ERROR", `Ollama: ${json.error}`);
+    reportUsage(json, options);
     return json.message?.content ?? "";
   }
 
-  async *stream(messages: ChatMessage[]): AsyncIterable<string> {
+  async *stream(messages: ChatMessage[], options?: CallOptions): AsyncIterable<string> {
     const res = await post(
       this.conn,
       "/api/chat",
@@ -292,7 +310,10 @@ class OllamaChat implements LLM {
             throw new RaglineError("PROVIDER_ERROR", `Ollama: ${chunk.error}`);
           }
           if (chunk.message?.content) yield chunk.message.content;
-          if (chunk.done) return;
+          if (chunk.done) {
+            reportUsage(chunk, options);
+            return;
+          }
         }
       }
     } finally {

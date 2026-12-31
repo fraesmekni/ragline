@@ -45,6 +45,25 @@ const llm: LLM = {
 
 Each message is `{ role: "system" | "user" | "assistant", content: string }`.
 
+## Reporting token usage
+
+Embedders, LLMs and rerankers receive an optional second argument. Call its `onUsage` once your provider says how many tokens the call used, and [traces](./observability) show the real counts instead of estimates:
+
+```ts
+const llm: LLM = {
+  async generate(messages, options) {
+    const { text, usage } = await callMyModel(messages);
+    options?.onUsage?.({ inputTokens: usage.input, outputTokens: usage.output });
+    return text;
+  },
+  async *stream(messages, options) {
+    // ...yield the tokens, then report the usage at the end
+  },
+};
+```
+
+It is optional: a model that ignores it works the same.
+
 ## Reranker
 
 Returns one score per passage, in the same order. Higher is better; the built-in rerankers use 0 to 1:

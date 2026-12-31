@@ -476,7 +476,7 @@ The search alone is also available as `rag.retrieve(question)`: the same search,
 
 ## Observability
 
-How long does a question take, which step is slow, what does it cost, and which documents answered it? `onTrace` is called after every `query()` and `retrieve()`, failed ones included (v0.6):
+How long does a question take, which step is slow, what does it cost, and which documents answered it? `onTrace` is called after every `query()` and `retrieve()`, failed ones included:
 
 ```ts
 import { createRAG, formatTrace } from "@faresmekni/ragline";
@@ -571,7 +571,7 @@ await rag.ingest("./docs"); // { chunks: 380, embedded: 0, reused: 380, ... }
 
 ## Status
 
-v0.5: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, reranking, evaluations, PDF/Word/HTML/CSV/Markdown loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards and an embedding cache. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+v0.6: OpenAI and Ollama providers, any Vercel AI SDK model, MongoDB Atlas, Postgres and in-memory stores, hybrid search, reranking, evaluations, PDF/Word/HTML/CSV/Markdown loading (from disk or from memory), streaming, follow-up questions, metadata filters, relevance thresholds, multi-tenancy, cost guards, an embedding cache, and traces of the time, tokens and cost of every question. Start a full chat app with `npx create-ragline-app`. See the [changelog](CHANGELOG.md). Contributions welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Docs, with guides, recipes and the API reference: **[fraesmekni.github.io/ragline](https://fraesmekni.github.io/ragline/)**. New to RAG? The **[Learn RAG](https://fraesmekni.github.io/ragline/learn/)** course explains every step with interactive demos.
 
@@ -581,7 +581,7 @@ Planned, roughly in this order. Plans can change: [open an issue](https://github
 
 - **More file types:** Excel (.xlsx), PowerPoint (.pptx) and scanned PDFs (OCR).
 
-Coming in v0.6: [observability](#observability), the cost, speed and sources of every question.
+Done in v0.6: [observability](#observability), the time, tokens, cost and sources of every question.
 
 Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text), login with private documents and chat history in [create-ragline-app](packages/create-ragline-app), and a [docs site](https://fraesmekni.github.io/ragline/) with guides and recipes.
 

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
 ### Added
 
 - Observability: `onTrace` in `createRAG()` is called after every `query()` and `retrieve()`,
@@ -17,15 +19,6 @@ All notable changes to this project are documented here. The format follows
   reports the tokens a call used. The OpenAI, Ollama and AI SDK providers report real counts,
   and `llmReranker` passes it on to its chat model. Custom models can ignore it: their tokens
   are estimated.
-
-### Changed
-
-- `create-ragline-app` 0.3.1: with login, "Open the app and create the first account" now
-  comes after `npm run dev` in the next steps. The generated README links to the docs site
-  and the Learn RAG course.
-
-### Added
-
 - `create-ragline-app` 0.3.0: optional login (`--auth`, or the new "Add login?" question),
   with PostgreSQL or MongoDB. Email and password sign-in with Better Auth, plus Google and
   GitHub when their keys are set. Each user has private documents (Ragline's `tenantId`) and
@@ -40,6 +33,12 @@ All notable changes to this project are documented here. The format follows
 - Learn RAG: a free course for students on the docs site, with interactive demos built on
   real Ragline output: chunking, embeddings and search, hybrid search, reranking, the prompt,
   and the architecture of a RAG app.
+
+### Changed
+
+- `create-ragline-app` 0.3.1: with login, "Open the app and create the first account" now
+  comes after `npm run dev` in the next steps. The generated README links to the docs site
+  and the Learn RAG course.
 
 ### Security
 
@@ -167,6 +166,7 @@ First public release.
 - Secret redaction in all error messages.
 - Example apps: `chat-basic` and `chat-with-mongodb`.
 
+[0.6.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.6.0
 [0.5.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.5.0
 [0.4.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.4.0
 [0.3.0]: https://github.com/fraesmekni/ragline/releases/tag/v0.3.0

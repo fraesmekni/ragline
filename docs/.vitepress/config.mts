@@ -32,7 +32,7 @@ export default defineConfig({
       { text: "App generator", link: "/app/", activeMatch: "/app/" },
       { text: "API", link: "/api/", target: "_self" },
       {
-        text: "v0.5",
+        text: "v0.6",
         items: [
           { text: "Changelog", link: `${repo}/blob/main/CHANGELOG.md` },
           { text: "npm", link: "https://www.npmjs.com/package/@faresmekni/ragline" },

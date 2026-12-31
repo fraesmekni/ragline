@@ -7,6 +7,8 @@ import { estimateTokens, mapWithConcurrency, RateLimiter } from "./guards";
 import { matchesFilter, validateFilter } from "./filter";
 import { fuseResults } from "./hybrid";
 import { buildMessages, buildRewriteMessages } from "./prompt";
+import { estimateChat, TraceRecorder } from "./trace";
+import type { Prices, QueryTrace } from "./trace";
 import type {
   Chunk,
   Chunker,
@@ -51,6 +53,8 @@ export {
 export { matchesFilter, validateFilter } from "./filter";
 export { fuseResults } from "./hybrid";
 export { RaglineError, redactSecrets } from "./errors";
+export { formatTrace } from "./trace";
+export type { Prices, QueryTrace, TraceSource, TraceTimings, TraceTokens } from "./trace";
 export type { RaglineErrorCode } from "./errors";
 
 /** The tenant used when `RAGConfig.tenantId` is not set. */
@@ -139,6 +143,19 @@ export interface RAGConfig {
   embedConcurrency?: number;
   /** Cost and abuse guards. Every limit has a safe default; raise them as needed. */
   limits?: RAGLimits;
+  /**
+   * Called after every `query()` and `retrieve()`, failed ones included, with
+   * what happened: how long each step took, the sources, the tokens used and,
+   * with `prices`, the cost. For a stream, it is called when the stream ends.
+   * Errors it throws are ignored, so logging can never break a query.
+   * @example onTrace: (trace) => console.log(formatTrace(trace))
+   */
+  onTrace?: (trace: QueryTrace) => void | Promise<void>;
+  /**
+   * Your providers' prices, so traces include a cost in US dollars.
+   * @example { embedding: 0.02, input: 0.15, output: 0.6 } // per million tokens
+   */
+  prices?: Prices;
 }
 
 /**
@@ -572,11 +589,24 @@ export function createRAG(config: RAGConfig): RAG {
     question: string,
     history: HistoryMessage[],
     rewrite: boolean,
+    rec: TraceRecorder | undefined,
   ): Promise<string> {
     if (history.length === 0 || !rewrite) return question;
-    const rewritten = (await config.llm.generate(buildRewriteMessages(question, history)))
-      .trim()
-      .replace(/^["']|["']$/g, "");
+    const messages = buildRewriteMessages(question, history);
+    const reply = rec
+      ? await rec.time("rewriteMs", async () => {
+          const call = rec.call("chat");
+          const text = await config.llm.generate(messages, call.options);
+          call.done(() =>
+            estimateChat(
+              messages.map((m) => m.content),
+              text,
+            ),
+          );
+          return text;
+        })
+      : await config.llm.generate(messages);
+    const rewritten = reply.trim().replace(/^["']|["']$/g, "");
     // A useless rewrite should not break the query: search with the original.
     return rewritten && rewritten.length <= limits.maxQuestionLength
       ? rewritten
@@ -593,12 +623,22 @@ export function createRAG(config: RAGConfig): RAG {
     found: SearchResult[],
     topK: number,
     minRerankScore: number,
+    rec: TraceRecorder | undefined,
   ): Promise<SearchResult[]> {
     if (found.length === 0) return found;
-    const scores = await reranker.rerank(
-      question,
-      found.map((s) => s.text),
-    );
+    const passages = found.map((s) => s.text);
+    let scores: number[];
+    if (rec) {
+      rec.rerankCalls++;
+      // No estimate: most rerankers are not priced per token.
+      const call = rec.call("rerank");
+      scores = await rec.time("rerankMs", () =>
+        reranker.rerank(question, passages, call.options),
+      );
+      call.done();
+    } else {
+      scores = await reranker.rerank(question, passages);
+    }
     if (
       !Array.isArray(scores) ||
       scores.length !== found.length ||
@@ -621,6 +661,7 @@ export function createRAG(config: RAGConfig): RAG {
   async function findSources(
     question: string,
     opts: RetrieveOptions,
+    rec: TraceRecorder | undefined,
   ): Promise<{ sources: SearchResult[]; history: HistoryMessage[] }> {
     checkQuestion(question);
     const topK = opts.topK ?? defaultTopK;
@@ -639,21 +680,30 @@ export function createRAG(config: RAGConfig): RAG {
     assertPositiveInt("rerankCandidates", candidates);
     const minRerankScore = opts.minRerankScore ?? defaultMinRerank;
     assertFinite("minRerankScore", minRerankScore);
+    if (rec) rec.started = true;
     queryLimiter.take("queries");
 
     // With a reranker, retrieve more chunks than needed and let it pick the best.
     const fetchK = reranker ? Math.max(candidates, topK) : topK;
-    const search = await searchQuestion(question, history, opts.rewriteQuestion ?? true);
-    const [queryVector] = await config.embedder.embed([search]);
-    const found = keywordSearch
-      ? fuseResults(
-          ...(await Promise.all([
-            config.store.search(queryVector, fetchK, scope, { filter }),
-            keywordSearch(search, queryVector, fetchK, scope, { filter }),
-          ])),
-          fetchK,
-        )
-      : await config.store.search(queryVector, fetchK, scope, { filter });
+    const search = await searchQuestion(
+      question,
+      history,
+      opts.rewriteQuestion ?? true,
+      rec,
+    );
+    if (rec) rec.searchQuestion = search;
+    const [queryVector] = await embedQuestion(search, rec);
+    const runSearch = async () =>
+      keywordSearch
+        ? fuseResults(
+            ...(await Promise.all([
+              config.store.search(queryVector, fetchK, scope, { filter }),
+              keywordSearch(search, queryVector, fetchK, scope, { filter }),
+            ])),
+            fetchK,
+          )
+        : await config.store.search(queryVector, fetchK, scope, { filter });
+    const found = rec ? await rec.time("searchMs", runSearch) : await runSearch();
     // Checked again here, so a store that ignores the filter cannot leak other data.
     // Exact keyword matches are kept even when their meaning scores low.
     const matching = found.filter(
@@ -662,21 +712,115 @@ export function createRAG(config: RAGConfig): RAG {
     const best = Math.max(...matching.map((s) => s.score));
     const kept = matching.filter((s) => s.keywordMatch || best - s.score <= maxGap);
     const sources = reranker
-      ? await rerank(reranker, search, kept, topK, minRerankScore)
+      ? await rerank(reranker, search, kept, topK, minRerankScore, rec)
       : kept;
+    if (rec) rec.sources = sources;
     return { sources, history };
+  }
+
+  async function embedQuestion(
+    search: string,
+    rec: TraceRecorder | undefined,
+  ): Promise<number[][]> {
+    if (!rec) return config.embedder.embed([search]);
+    return rec.time("embedMs", async () => {
+      const call = rec.call("embedding");
+      const vectors = await config.embedder.embed([search], call.options);
+      call.done(() => ({ inputTokens: estimateTokens(search) }));
+      return vectors;
+    });
+  }
+
+  /** Sends a trace to `onTrace`, ignoring anything it throws. */
+  function emit(rec: TraceRecorder, answerLength?: number, error?: unknown): void {
+    if (!rec.started || !config.onTrace) return;
+    try {
+      const result = config.onTrace(rec.finish(config.prices, answerLength, error));
+      if (result && typeof result.then === "function") result.then(undefined, () => {});
+    } catch {
+      // A failing logger must not break the query.
+    }
+  }
+
+  function recorder(
+    kind: "query" | "retrieve",
+    question: string,
+    stream: boolean,
+  ): TraceRecorder | undefined {
+    return config.onTrace
+      ? new TraceRecorder(kind, tenantId, question, stream)
+      : undefined;
   }
 
   async function query(
     question: string,
     opts: QueryOptions = {},
   ): Promise<QueryAnswer | StreamingAnswer> {
-    const { sources, history } = await findSources(question, opts);
-    const messages = buildMessages(question, sources, history);
-    if (opts.stream) {
-      return { textStream: config.llm.stream(messages), sources };
+    const rec = recorder("query", question, opts.stream === true);
+    if (!rec) {
+      const { sources, history } = await findSources(question, opts, undefined);
+      const messages = buildMessages(question, sources, history);
+      if (opts.stream) {
+        return { textStream: config.llm.stream(messages), sources };
+      }
+      return { text: await config.llm.generate(messages), sources };
     }
-    return { text: await config.llm.generate(messages), sources };
+
+    let messages;
+    let sources: SearchResult[];
+    try {
+      const found = await findSources(question, opts, rec);
+      sources = found.sources;
+      messages = buildMessages(question, sources, found.history);
+    } catch (err) {
+      emit(rec, undefined, err);
+      throw err;
+    }
+    const prompt = messages.map((m) => m.content);
+
+    if (opts.stream) {
+      return { textStream: tracedStream(messages, prompt, rec), sources };
+    }
+    try {
+      const text = await rec.time("answerMs", async () => {
+        const call = rec.call("chat");
+        const answer = await config.llm.generate(messages, call.options);
+        call.done(() => estimateChat(prompt, answer));
+        return answer;
+      });
+      emit(rec, text.length);
+      return { text, sources };
+    } catch (err) {
+      emit(rec, undefined, err);
+      throw err;
+    }
+  }
+
+  /** The LLM's stream, recording the first token, the usage and the end. */
+  async function* tracedStream(
+    messages: ReturnType<typeof buildMessages>,
+    prompt: string[],
+    rec: TraceRecorder,
+  ): AsyncIterable<string> {
+    const call = rec.call("chat");
+    const start = rec.elapsed();
+    let length = 0;
+    let error: unknown;
+    try {
+      for await (const token of config.llm.stream(messages, call.options)) {
+        if (rec.timings.firstTokenMs === undefined)
+          rec.timings.firstTokenMs = rec.elapsed();
+        length += token.length;
+        yield token;
+      }
+    } catch (err) {
+      error = err;
+      throw err;
+    } finally {
+      rec.timings.answerMs = rec.elapsed() - start;
+      call.done(() => estimateChat(prompt, length));
+      emit(rec, error === undefined ? length : undefined, error);
+    }
   }
 
   return {
@@ -734,7 +878,15 @@ export function createRAG(config: RAGConfig): RAG {
       question: string,
       opts: RetrieveOptions = {},
     ): Promise<SearchResult[]> {
-      return (await findSources(question, opts)).sources;
+      const rec = recorder("retrieve", question, false);
+      try {
+        const { sources } = await findSources(question, opts, rec);
+        if (rec) emit(rec);
+        return sources;
+      } catch (err) {
+        if (rec) emit(rec, undefined, err);
+        throw err;
+      }
     },
 
     async deleteDocument(docId: string): Promise<void> {

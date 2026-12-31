@@ -95,6 +95,7 @@ export default defineConfig({
         {
           text: "Production",
           items: [
+            { text: "Observability", link: "/guide/observability" },
             { text: "Multi-tenant apps", link: "/guide/multi-tenant" },
             { text: "Limits and errors", link: "/guide/limits" },
             { text: "Security", link: "/guide/security" },

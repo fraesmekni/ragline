@@ -117,6 +117,26 @@ export interface Chunker {
   chunk(text: string): string[];
 }
 
+/** Tokens one model call used, as reported by the provider. */
+export interface Usage {
+  /** Tokens read: the texts embedded, or the prompt. */
+  inputTokens: number;
+  /** Tokens written, for chat models. */
+  outputTokens?: number;
+}
+
+/**
+ * Optional extras Ragline passes to a model call. Implementing them is
+ * optional: a custom model can ignore this argument.
+ */
+export interface CallOptions {
+  /**
+   * Call it once the provider has reported how many tokens the call used.
+   * Without it, Ragline estimates the tokens for its traces.
+   */
+  onUsage?(usage: Usage): void;
+}
+
 /** Turns text into embedding vectors. Must accept and return a batch. */
 export interface Embedder {
   /**
@@ -125,7 +145,7 @@ export interface Embedder {
    * it whenever the vectors would change.
    */
   readonly id?: string;
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], options?: CallOptions): Promise<number[][]>;
 }
 
 /**
@@ -186,7 +206,7 @@ export interface Reranker {
    * Returns one score per passage, in the same order: higher means the
    * passage answers the query better.
    */
-  rerank(query: string, passages: string[]): Promise<number[]>;
+  rerank(query: string, passages: string[], options?: CallOptions): Promise<number[]>;
 }
 
 export interface ChatMessage {
@@ -202,8 +222,8 @@ export interface HistoryMessage {
 
 /** A chat LLM that can answer in full or stream tokens. */
 export interface LLM {
-  generate(messages: ChatMessage[]): Promise<string>;
-  stream(messages: ChatMessage[]): AsyncIterable<string>;
+  generate(messages: ChatMessage[], options?: CallOptions): Promise<string>;
+  stream(messages: ChatMessage[], options?: CallOptions): AsyncIterable<string>;
 }
 
 /** The result of a query: the answer plus the chunks it was grounded in. */

@@ -474,6 +474,28 @@ Use a strong model as the `judge`, such as `openAI.chat("gpt-4o")`: small local 
 
 The search alone is also available as `rag.retrieve(question)`: the same search, filters and reranking as `query()`, without the LLM, for search pages.
 
+## Observability
+
+How long does a question take, which step is slow, what does it cost, and which documents answered it? `onTrace` is called after every `query()` and `retrieve()`, failed ones included (v0.6):
+
+```ts
+import { createRAG, formatTrace } from "@faresmekni/ragline";
+
+const rag = createRAG({
+  embedder,
+  store,
+  llm,
+  prices: { embedding: 0.02, input: 0.15, output: 0.6 }, // US dollars per million tokens
+  onTrace: (trace) => console.log(formatTrace(trace)),
+});
+```
+
+```text
+query "How long do refunds take?" 1.85 s (embed 98 ms, search 3 ms, rerank 293 ms, answer 1.45 s) · 1 source · 326 tokens · $0.000058
+```
+
+A trace is a plain object, ready for any logger or database: the time of each step (and of the first token, for streams), the sources and their scores, the tokens, the cost, and the error if the call failed. The built-in providers report real token counts; for custom models they are estimated. Errors thrown by `onTrace` are ignored, so logging never breaks a query. Traces contain the user's question: store them like the rest of your users' data. More in the [observability guide](https://fraesmekni.github.io/ragline/guide/observability).
+
 ## Managing documents
 
 ```ts
@@ -557,8 +579,9 @@ Docs, with guides, recipes and the API reference: **[fraesmekni.github.io/raglin
 
 Planned, roughly in this order. Plans can change: [open an issue](https://github.com/fraesmekni/ragline/issues) to ask for what you need, or to vote on an existing one.
 
-- **Observability:** the cost, speed and sources of every question.
 - **More file types:** Excel (.xlsx), PowerPoint (.pptx) and scanned PDFs (OCR).
+
+Coming in v0.6: [observability](#observability), the cost, speed and sources of every question.
 
 Done in v0.5: [reranking](#reranking), [evaluations](#evaluations), [Word, HTML and CSV files](#files-pdf-word-html-csv-markdown-and-text), login with private documents and chat history in [create-ragline-app](packages/create-ragline-app), and a [docs site](https://fraesmekni.github.io/ragline/) with guides and recipes.
 

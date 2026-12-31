@@ -1,19 +1,45 @@
 import type { EmbeddingModel, LanguageModel } from "ai";
 import { RaglineError } from "../errors";
-import type { ChatMessage, Embedder, LLM } from "../types";
+import type { CallOptions, ChatMessage, Embedder, LLM } from "../types";
 
 /** The parts of the `ai` package this adapter calls. */
 interface AiLib {
-  embedMany(args: Record<string, unknown>): Promise<{ embeddings: number[][] }>;
-  generateText(args: Record<string, unknown>): Promise<{ text: string }>;
+  embedMany(
+    args: Record<string, unknown>,
+  ): Promise<{ embeddings: number[][]; usage?: { tokens?: number } }>;
+  generateText(args: Record<string, unknown>): Promise<{ text: string; usage?: AiUsage }>;
   streamText(args: Record<string, unknown>): {
     fullStream: AsyncIterable<{
       type: string;
       text?: string;
       textDelta?: string;
       error?: unknown;
+      totalUsage?: AiUsage;
+      usage?: AiUsage;
     }>;
   };
+}
+
+/** Token usage: `inputTokens` since AI SDK 5, `promptTokens` before. */
+interface AiUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+}
+
+function reportUsage(usage: AiUsage | undefined, options?: CallOptions): void {
+  if (!options?.onUsage || !usage) return;
+  const input = usage.inputTokens ?? usage.promptTokens;
+  const output = usage.outputTokens ?? usage.completionTokens;
+  // Some providers report no usage, which the AI SDK turns into NaN or undefined.
+  if (typeof input !== "number" || !Number.isFinite(input)) return;
+  options.onUsage({
+    inputTokens: input,
+    ...(typeof output === "number" && Number.isFinite(output)
+      ? { outputTokens: output }
+      : {}),
+  });
 }
 
 /** Loads the `ai` package on first use, so it stays an optional dependency. */
@@ -99,11 +125,11 @@ class AiSdkEmbedder implements Embedder {
     this.id = opts.id ?? `ai-sdk:${modelName(model)}${dims}`;
   }
 
-  async embed(texts: string[]): Promise<number[][]> {
+  async embed(texts: string[], options?: CallOptions): Promise<number[][]> {
     if (texts.length === 0) return [];
     const ai = await loadAi();
     try {
-      const { embeddings } = await ai.embedMany({
+      const { embeddings, usage } = await ai.embedMany({
         model: this.model,
         values: texts,
         ...(this.opts.dimensions === undefined
@@ -111,6 +137,7 @@ class AiSdkEmbedder implements Embedder {
           : { dimensions: this.opts.dimensions }),
         ...settings(this.opts),
       });
+      reportUsage({ inputTokens: usage?.tokens }, options);
       return embeddings;
     } catch (err) {
       throw providerError("AI SDK embeddings request", err);
@@ -142,17 +169,18 @@ class AiSdkChat implements LLM {
     };
   }
 
-  async generate(messages: ChatMessage[]): Promise<string> {
+  async generate(messages: ChatMessage[], options?: CallOptions): Promise<string> {
     const ai = await loadAi();
     try {
-      const { text } = await ai.generateText(this.args(messages));
+      const { text, usage } = await ai.generateText(this.args(messages));
+      reportUsage(usage, options);
       return text;
     } catch (err) {
       throw providerError("AI SDK chat request", err);
     }
   }
 
-  async *stream(messages: ChatMessage[]): AsyncIterable<string> {
+  async *stream(messages: ChatMessage[], options?: CallOptions): AsyncIterable<string> {
     const ai = await loadAi();
     let result;
     try {
@@ -163,6 +191,8 @@ class AiSdkChat implements LLM {
     }
     for await (const part of result.fullStream) {
       if (part.type === "error") throw providerError("AI SDK chat stream", part.error);
+      // `totalUsage` since AI SDK 5 (all steps), `usage` before.
+      if (part.type === "finish") reportUsage(part.totalUsage ?? part.usage, options);
       if (part.type === "text-delta") {
         // `text` since AI SDK 5, `textDelta` before.
         const text = part.text ?? part.textDelta;

@@ -79,6 +79,18 @@ describe("create-ragline-app generator", () => {
     expect(ragFile("openai", "memory")).toContain("minScore: 0.72");
     expect(ragFile("google", "memory")).not.toContain("minScore");
     expect(ragFile("ollama", "memory")).toContain("embedBatchSize: 8");
+    // A trace line per question, with a cost only where the prices are known.
+    for (const model of models) {
+      const code = ragFile(model, "memory");
+      expect(code).toContain('import { logTrace } from "./trace";');
+      expect(code).toContain("    onTrace: logTrace,");
+    }
+    expect(ragFile("openai", "memory")).toContain(
+      "    prices: { embedding: 0.02, input: 0.15, output: 0.6 },",
+    );
+    expect(ragFile("ollama", "memory")).toContain("    prices: {},");
+    expect(ragFile("anthropic", "memory")).toMatch(/^ {4}\/\/ prices: /m);
+    expect(ragFile("google", "memory")).toMatch(/^ {4}\/\/ prices: /m);
     expect(() => ragFile("gpt", "memory")).toThrow(/Unknown model/);
     expect(() => ragFile("openai", "redis")).toThrow(/Unknown store/);
   });
@@ -113,7 +125,7 @@ describe("create-ragline-app generator", () => {
   it("writes package.json with exact versions and only the drivers needed", () => {
     const pkg = JSON.parse(packageJson("shop", "anthropic", "postgres"));
     expect(pkg.dependencies).toMatchObject({
-      "@faresmekni/ragline": "^0.5.0",
+      "@faresmekni/ragline": "^0.6.0",
       next: VERSIONS.next,
       pg: VERSIONS.pg,
       ai: VERSIONS.ai,
@@ -150,6 +162,7 @@ describe("create-ragline-app generator", () => {
     }
     expect(envFiles("ollama", "memory").example).toContain("OLLAMA_HOST");
     expect(envFiles("openai", "memory").example).toContain("# RAGLINE_RERANK=true");
+    expect(envFiles("openai", "memory").example).toContain("# RAGLINE_TRACE=false");
     expect(example).not.toContain("BETTER_AUTH");
   });
 
@@ -198,6 +211,7 @@ describe("createApp", () => {
       "lib/rag.ts",
       "lib/brand.ts",
       "lib/server.ts",
+      "lib/trace.ts",
       "app/page.tsx",
       "app/api/chat/route.ts",
       "components/ChatApp.tsx",

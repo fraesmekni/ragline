@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `create-ragline-app` 0.4.0: generated apps print one line per question in the terminal,
+  with the time of each step, the sources, the tokens and the cost (`lib/trace.ts`, using
+  Ragline's `onTrace`). On in development; in production only with `RAGLINE_TRACE=true`,
+  because the lines contain users' questions. OpenAI apps include gpt-4o-mini's prices,
+  Ollama apps show $0, and Claude and Gemini apps have a line to fill in. Generated apps
+  depend on Ragline `^0.6.0`.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

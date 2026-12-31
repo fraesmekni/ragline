@@ -66,6 +66,7 @@ Under each answer you can copy it or ask again. The buttons at the bottom of the
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `lib/rag.ts`                 | Your AI model and database. The only file that knows about them.                                              |
 | `lib/server.ts`              | Creates the pipeline once, adds the sample docs to an empty knowledge base, turns errors into clear messages. |
+| `lib/trace.ts`               | Prints one line per question in the terminal: time, sources, tokens and cost.                                 |
 | `app/api/chat/route.ts`      | Answers a question as a stream: sources first, then the answer token by token.                                |
 | `app/api/documents/route.ts` | Lists, uploads (PDF, Word, HTML, CSV, text, up to 20 MB) and deletes them.                                    |
 | `components/`                | The chat interface. Colors and spacing are in `app/globals.css`.                                              |
@@ -84,6 +85,13 @@ Login adds:
 - **Hybrid search:** keyword search runs next to the vector search, so exact codes and names are found. Turn it off with `RAGLINE_HYBRID=false`.
 - **Reranking (optional):** set `RAGLINE_RERANK=true` to re-score the 10 best sources before answering, for more accurate answers. It uses Cohere when `COHERE_API_KEY` is set, otherwise your chat model: one short extra call per source, so answers start a little later (and cost a little more with a cloud model). The sidebar shows **reranked** when it's on.
 - **Follow-up questions:** the conversation is sent with each question, so "how much is it?" works.
+- **A trace line per question:** in development, the terminal shows how long each question took and which step was slow, the sources, the tokens and the cost:
+
+  ```text
+  [ragline] query "How long do refunds take?" 1.85 s (embed 98 ms, search 3 ms, answer 1.45 s) · 2 sources · 326 tokens · $0.000058
+  ```
+
+  The cost uses the `prices` in `lib/rag.ts`: check them against your provider's pricing page. The lines contain your users' questions, so they're off in production unless you set `RAGLINE_TRACE=true`; `RAGLINE_TRACE=false` turns them off everywhere.
 
 <!-- no-auth -->
 

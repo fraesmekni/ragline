@@ -17,6 +17,7 @@ npx create-ragline-app@latest
 - **Sample documents**, so the app answers questions the first time you open it.
 - **Optional login** (`--auth`, with PostgreSQL or MongoDB): email and password, Google and GitHub buttons when their keys are set, private documents per user, chats saved in your database. Add a [Resend](https://resend.com) key to confirm emails and reset passwords.
 - **A setup screen** that tells you which keys are missing, instead of an error.
+- **A trace line per question** in your terminal: how long it took, which step was slow, the sources, the tokens and the cost.
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
 
 ## How it works

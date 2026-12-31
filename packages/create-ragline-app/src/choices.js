@@ -1,5 +1,5 @@
 /** The Ragline version generated apps depend on. */
-export const RAGLINE_VERSION = "^0.5.0";
+export const RAGLINE_VERSION = "^0.6.0";
 
 /** Exact versions, so every generated app installs the same, tested set. */
 /** @type {Record<string, string>} */
@@ -34,6 +34,8 @@ export const VERSIONS = {
  * @property {string} llm
  * @property {{ minScore: number, maxScoreGap: number } | null} tuning
  * @property {{ embedBatchSize: number, embedConcurrency: number }} [batching]
+ * @property {string} prices The `prices` option, in US dollars per million tokens,
+ *   or a comment line when the prices are for the user to fill in.
  */
 
 /**
@@ -63,6 +65,7 @@ export const MODELS = {
     embedder: 'openAI.embedder("text-embedding-3-small")',
     llm: 'openAI.chat("gpt-4o-mini", { maxOutputTokens: 800 })',
     tuning: { minScore: 0.72, maxScoreGap: 0.08 },
+    prices: "prices: { embedding: 0.02, input: 0.15, output: 0.6 },",
   },
   anthropic: {
     label: "Claude (Anthropic)",
@@ -79,6 +82,7 @@ export const MODELS = {
     embedder: 'openAI.embedder("text-embedding-3-small")',
     llm: 'aiSdk.chat(anthropic("claude-haiku-5-5"), { maxOutputTokens: 800 })',
     tuning: { minScore: 0.72, maxScoreGap: 0.08 },
+    prices: "// prices: { embedding: 0.02, input: ..., output: ... },",
   },
   google: {
     label: "Gemini (Google)",
@@ -93,6 +97,7 @@ export const MODELS = {
     embedder: 'aiSdk.embedder(google.embedding("gemini-embedding-001"))',
     llm: 'aiSdk.chat(google("gemini-3.5-flash"), { maxOutputTokens: 800 })',
     tuning: null,
+    prices: "// prices: { embedding: ..., input: ..., output: ... },",
   },
   ollama: {
     label: "Ollama (local, free)",
@@ -105,6 +110,7 @@ export const MODELS = {
     // Room for the sources and the conversation: Ollama cuts longer prompts.
     llm: 'ollama.chat("llama3.2", { maxOutputTokens: 800, contextLength: 8192 })',
     tuning: null,
+    prices: "prices: {},",
     // A local model runs on your own machine: small batches, one at a time.
     batching: { embedBatchSize: 8, embedConcurrency: 1 },
   },

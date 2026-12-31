@@ -92,7 +92,17 @@ export function ragFile(model, store, auth = false) {
       `    embedConcurrency: ${m.batching.embedConcurrency},`,
     );
   }
-  options.push("    limits: { maxQueriesPerMinute: 60, maxQuestionLength: 2000 },");
+  options.push(
+    "    limits: { maxQueriesPerMinute: 60, maxQuestionLength: 2000 },",
+    "    // One line per question in the terminal: time, sources, tokens and cost. See lib/trace.ts.",
+    "    onTrace: logTrace,",
+    m.prices === "prices: {},"
+      ? "    // Local models are free: each line shows a cost of $0."
+      : m.prices.startsWith("//")
+        ? "    // For a cost in each line, copy your provider's prices (US dollars per million tokens):"
+        : "    // US dollars per million tokens, for the cost in each line. Check your provider's prices.",
+    `    ${m.prices}`,
+  );
 
   return [
     "// Your AI model and your database. This is the only file that knows about them:",
@@ -104,6 +114,7 @@ export function ragFile(model, store, auth = false) {
       ...s.imports,
       'import { cohereReranker, llmReranker } from "@faresmekni/ragline/rerank";',
     ].sort(),
+    'import { logTrace } from "./trace";',
     "",
     "/** Environment variables this setup needs. The app shows a setup screen until they are set. */",
     `export const requiredEnv: string[] = ${JSON.stringify(requiredEnv(model, store, auth))};`,
@@ -224,6 +235,7 @@ export function envFiles(model, store, auth = false, secret) {
     "# RAGLINE_RERANK=true       # re-score sources for more accurate answers (slower)",
     "# COHERE_API_KEY=           # with RAGLINE_RERANK: rerank with Cohere instead of the chat model",
     "# RAGLINE_READ_ONLY=true    # hide upload and delete, e.g. for a public demo",
+    "# RAGLINE_TRACE=false       # no trace line per question (on in development, off in production)",
     ...(auth
       ? []
       : [

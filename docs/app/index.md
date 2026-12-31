@@ -19,6 +19,7 @@ Pick an AI model and a database with the arrow keys, add your keys to `.env.loca
 - **Sample documents**, so the app answers questions the first time you open it.
 - **Optional login** (`--auth`): private documents and chat history per user. See [Login and accounts](/app/login).
 - **A setup screen** that tells you which keys are missing, instead of an error.
+- **A trace line per question** in your terminal: how long it took, which step was slow, the sources, the tokens and the cost. See [observability](/guide/observability).
 - **Small, readable code:** one file (`lib/rag.ts`) knows your model and database. Everything else is plain Next.js you can change.
 
 ![The same app in dark mode](../create-ragline-app/dark.png)
@@ -70,12 +71,13 @@ To change the model or the database later, edit `lib/rag.ts`. Every option from 
 
 ## Settings
 
-| Variable                 | What it does                                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `RAGLINE_HYBRID=false`   | Turns hybrid search off                                                                                         |
-| `RAGLINE_RERANK=true`    | Re-scores the 10 best sources before answering (Cohere when `COHERE_API_KEY` is set, otherwise your chat model) |
-| `RAGLINE_ADMIN_PASSWORD` | Without login: only you can add and delete documents. See [Deploy](/app/deploy)                                 |
-| `RAGLINE_READ_ONLY=true` | Without login: hides upload and delete, for demos                                                               |
+| Variable                 | What it does                                                                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `RAGLINE_HYBRID=false`   | Turns hybrid search off                                                                                                             |
+| `RAGLINE_RERANK=true`    | Re-scores the 10 best sources before answering (Cohere when `COHERE_API_KEY` is set, otherwise your chat model)                     |
+| `RAGLINE_ADMIN_PASSWORD` | Without login: only you can add and delete documents. See [Deploy](/app/deploy)                                                     |
+| `RAGLINE_READ_ONLY=true` | Without login: hides upload and delete, for demos                                                                                   |
+| `RAGLINE_TRACE`          | `false`: no trace line per question. `true`: keep them in production, where they are off by default (they contain users' questions) |
 
 ## Limitations
 
